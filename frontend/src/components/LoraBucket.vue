@@ -382,6 +382,21 @@ watch(() => props.show, open => {
   else document.removeEventListener('keydown', onKey, true)
 }, { immediate: true })
 
+// Hovering a cropped tile shows the whole thumbnail (uncropped) beside it.
+// Fixed-positioned so the scrolling picture list does not clip it.
+const PEEK = 300   // settings.thumbnail_size: the thumbnail's long side
+const peek = ref(null)  // { sha, left, top }
+function showPeek(sha, e) {
+  const r = e.currentTarget.getBoundingClientRect()
+  const gap = 8
+  let left = r.right + gap
+  if (left + PEEK > window.innerWidth - gap) left = Math.max(gap, r.left - gap - PEEK)
+  const top = Math.min(Math.max(gap, r.top + r.height / 2 - PEEK / 2), window.innerHeight - gap - PEEK)
+  peek.value = { sha, left, top }
+}
+function hidePeek() { peek.value = null }
+watch(() => props.show, open => { if (!open) hidePeek() })
+
 onBeforeUnmount(() => {
   clearTimeout(pollTimer)
   for (const timer of exportTimers.values()) clearTimeout(timer)
@@ -398,6 +413,11 @@ onBeforeUnmount(() => {
              bg-slate-950/95 border border-amber-500/30 shadow-2xl text-gray-200">
       <button type="button" :aria-label="t('lora.close')" @click="emit('close')"
         class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-gray-800 hover:bg-gray-700 text-gray-300">✕</button>
+      <div v-if="peek" class="fixed z-20 pointer-events-none flex items-center justify-center rounded-lg
+             bg-gray-950 border border-gray-700 shadow-2xl"
+        :style="{ left: `${peek.left}px`, top: `${peek.top}px`, width: `${PEEK}px`, height: `${PEEK}px` }">
+        <img :src="`/api/thumbnails/${peek.sha}.webp`" class="max-w-full max-h-full object-contain rounded-lg" />
+      </div>
 
       <!-- Bucket list -->
       <aside class="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-gray-800 p-4 flex flex-col gap-3">
@@ -539,7 +559,8 @@ onBeforeUnmount(() => {
           <div class="flex-1 overflow-y-auto p-4 flex flex-col gap-3 min-h-0">
             <p v-if="!current.items.length" class="text-sm text-gray-500 text-center py-10">{{ t('lora.noItems') }}</p>
             <div v-for="it in current.items" :key="it.sha256" :id="`lora-item-${it.sha256}`" class="flex gap-3 p-2 rounded-xl bg-gray-900/60 border border-gray-800">
-              <img :src="`/api/thumbnails/${it.sha256}.webp`" class="w-28 h-28 rounded-lg object-cover shrink-0" loading="lazy" />
+              <img :src="`/api/thumbnails/${it.sha256}.webp`" class="w-28 h-28 rounded-lg object-cover shrink-0" loading="lazy"
+                @mouseenter="showPeek(it.sha256, $event)" @mouseleave="hidePeek" />
               <div class="flex-1 min-w-0 flex flex-col gap-1">
                 <div class="flex items-center gap-2 text-[11px]">
                   <span class="px-2 py-0.5 rounded-full" :class="statusClass(it)">{{ statusLabel(it) }}</span>
