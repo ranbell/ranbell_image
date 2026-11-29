@@ -61,6 +61,26 @@ def unique_slug(name: str, taken: set[str]) -> str:
     return slug
 
 
+def rename_slug(bucket: dict, new_name: str, taken: set[str]) -> bool:
+    """A renamed bucket exports under its new name. True when the slug moved.
+
+    A slug that already reads as the name ('x', or de-duplicated 'x-2') is
+    kept. One that does not — a bucket renamed before the slug followed the
+    name — moves on its next save. ``taken`` must not hold this bucket's own
+    folders. The folder exported under the old slug stays where it is."""
+    new_name = (new_name or "").strip()
+    if not new_name:
+        return False
+    current, base = bucket.get("slug", ""), slugify(new_name)
+    if re.fullmatch(re.escape(base) + r"(-\d+)?", current):
+        return False
+    slug = unique_slug(new_name, taken - {current})
+    if slug == bucket.get("slug"):
+        return False
+    bucket["slug"] = slug
+    return True
+
+
 def clean_targets(targets: list[str] | None) -> list[str]:
     """Trimmed, de-duplicated (case-insensitively), order kept."""
     out: list[str] = []

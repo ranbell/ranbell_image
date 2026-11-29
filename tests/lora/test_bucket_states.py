@@ -200,3 +200,26 @@ def test_picture_ids_are_checked():
     for bad in ["a", "g" * 64, "ab" * 32 + "/../x", ""]:
         with pytest.raises(bk.BucketError):
             bk.clean_sha(bad)
+
+
+def test_renaming_moves_the_folder_name():
+    b = _bucket()
+    assert bk.rename_slug(b, "My Girl v2", taken={"other"}) is True
+    assert b["slug"] == "my-girl-v2"
+    # Another bucket (or a deleted bucket's dataset) holds the name → suffixed.
+    b = _bucket()
+    assert bk.rename_slug(b, "Other", taken={"other"}) is True
+    assert b["slug"] == "other-2"
+
+
+def test_a_slug_that_already_reads_as_the_name_stays():
+    b = bk.new_bucket("My Girl", slug="my-girl-2")  # de-duplicated at creation
+    assert bk.rename_slug(b, "My Girl", taken=set()) is False
+    assert b["slug"] == "my-girl-2"
+    assert bk.rename_slug(b, "  ", taken=set()) is False
+
+
+def test_a_bucket_renamed_before_the_slug_followed_catches_up():
+    b = bk.new_bucket("flt_style_v2", slug="flt_style")
+    assert bk.rename_slug(b, "flt_style_v2", taken=set()) is True
+    assert b["slug"] == "flt_style_v2"

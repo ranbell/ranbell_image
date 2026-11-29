@@ -120,6 +120,9 @@ The trainer reads the model from `meta.json` and picks that model's recipe.
 - When it is done, "Export finished (N pictures)" pops up.
 - Pending or failed pictures block the export (hover the button for the reason).
 - Exporting again replaces the whole folder. "Download zip" gives the same as a zip.
+- The folder name comes from the bucket name (shown as "Folder"). Rename the bucket and
+  "Save and apply", and the next export goes to a new folder. The folder under the old name stays,
+  so v1 and v2 can be trained side by side.
 
 ---
 

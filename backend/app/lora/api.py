@@ -149,8 +149,18 @@ async def get_bucket(bucket_id: str, request: Request):
 
 @router.patch("/buckets/{bucket_id}")
 async def patch_bucket(bucket_id: str, body: BucketPatch, request: Request):
-    async with bk.lock(bucket_id):
+    async with _create_lock, bk.lock(bucket_id):
         bucket = await _load(request, bucket_id)
+        if body.name is not None:
+            # The folder follows the name. Another bucket's slug or a folder
+            # it does not own (a deleted bucket's dataset) is taken; this
+            # bucket's own earlier folders are not, so a name can come back.
+            others = {b.get("slug", "") for b in await bk.list_all(_db(request))
+                      if b.get("id") != bucket_id}
+            export_dir = await _export_dir(request)
+            folders = {n for n in await _export_names(request)
+                       if export.folder_owner(export_dir / n) != bucket_id}
+            bk.rename_slug(bucket, body.name, others | folders)
         try:
             bk.update_settings(bucket, name=body.name, trigger=body.trigger, targets=body.targets,
                                target_model=body.target_model, absorb_ok=body.absorb_ok)
