@@ -223,3 +223,15 @@ def test_a_bucket_renamed_before_the_slug_followed_catches_up():
     b = bk.new_bucket("flt_style_v2", slug="flt_style")
     assert bk.rename_slug(b, "flt_style_v2", taken=set()) is True
     assert b["slug"] == "flt_style_v2"
+
+
+def test_a_target_change_does_not_skip_a_describe_in_waiting():
+    b = _bucket()
+    bk.add_items(b, ["a", "b"])
+    for sha in ("a", "b"):
+        _described(b, sha, "an old description")
+    # "Describe all again": both wait for the VLM, old descriptions still there.
+    assert bk.request_recaption(b, None, step="describe", force=True) == 2
+    bk.update_settings(b, targets=["bright"])  # changed while they wait
+    assert [it["status"] for it in b["items"]] == [bk.PENDING_DESCRIBE] * 2
+    assert bk.next_pending(b)["status"] == bk.PENDING_DESCRIBE

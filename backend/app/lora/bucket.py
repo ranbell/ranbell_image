@@ -235,6 +235,12 @@ def _mark_for_strip(bucket: dict, shas: list[str], *, force: bool) -> int:
             # defers to the hand), and the job would pick it up for ever.
             it["stale"] = True
             continue
+        if it["status"] == PENDING_DESCRIBE:
+            # Still to be looked at: the strip runs after the describe, with
+            # whatever the targets are then. Sending it to the strip now would
+            # skip the describe and strip the old description — a target
+            # change during "describe all again" did exactly that.
+            continue
         if not it["full_caption"]:
             # Never described (or that failed): it has to be looked at first.
             if it["status"] != PENDING_DESCRIBE:
