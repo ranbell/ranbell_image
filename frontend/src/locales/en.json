@@ -2291,7 +2291,8 @@
     "redescribeAllHelp": "The VLM looks at every picture again and rewrites the captions — after the describe prompt changed. Hand-edited captions are replaced too",
     "cancel": "Cancel",
     "stop": "Stop",
-    "stopHelp": "Stops captioning. Waiting pictures stay waiting; \"Resume\" goes on from there"
+    "stopHelp": "Stops captioning. Waiting pictures stay waiting; \"Resume\" goes on from there",
+    "removedLegend": "Marked words are what the strip took out of the caption. Write back any that are not a learning target (the mark goes once saved)"
   },
   "loraSheet": {
     "title": "📊 LoRA comparison sheet",

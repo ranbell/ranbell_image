@@ -294,6 +294,8 @@ async function setAbsorbOk(tags) {
 function focusItem(sha) {
   const el = document.getElementById(`lora-item-${sha}`)
   if (!el) return
+  // From the diagnosis: show the full text with what was taken out marked.
+  if (!openFull.value.has(sha)) toggleFull(sha)
   el.scrollIntoView({ behavior: 'smooth', block: 'center' })
   el.querySelector('textarea')?.focus({ preventScroll: true })
 }
@@ -355,6 +357,21 @@ async function deleteBucket() {
     confirmDelete.value = false
     await loadList()
   } catch (e) { toast(e.message, 'error') }
+}
+
+// The full description cut into plain and removed pieces, for marking what
+// the strip took out (`removed` is [start, end) pairs from the backend).
+function fullPieces(it) {
+  const text = it.full_caption || ''
+  const out = []
+  let at = 0
+  for (const [a, b] of it.removed || []) {
+    if (a > at) out.push({ text: text.slice(at, a), removed: false })
+    out.push({ text: text.slice(a, b), removed: true })
+    at = b
+  }
+  if (at < text.length) out.push({ text: text.slice(at), removed: false })
+  return out
 }
 
 function toggleFull(sha) {
@@ -610,9 +627,11 @@ onBeforeUnmount(() => {
                   :disabled="it.status !== 'done' && it.status !== 'error'"
                   class="w-full px-2 py-1 rounded-lg bg-gray-950 border border-gray-700 text-xs leading-relaxed resize-y disabled:opacity-50"
                   @input="onCaptionInput(it, $event.target.value)" @blur="saveCaption(it)" />
-                <p v-if="openFull.has(it.sha256)" class="text-[11px] text-gray-400 whitespace-pre-wrap border-l-2 border-gray-700 pl-2">
-                  {{ it.full_caption }}
-                </p>
+                <div v-if="openFull.has(it.sha256)" class="flex flex-col gap-0.5 border-l-2 border-gray-700 pl-2">
+                  <p class="text-[11px] text-gray-400 whitespace-pre-wrap"><template v-for="(piece, i) in fullPieces(it)" :key="i"><mark v-if="piece.removed"
+                    class="bg-amber-900/60 text-amber-100 rounded px-0.5">{{ piece.text }}</mark><template v-else>{{ piece.text }}</template></template></p>
+                  <span v-if="it.removed?.length" class="text-[10px] text-gray-500">{{ t('lora.removedLegend') }}</span>
+                </div>
               </div>
             </div>
           </div>

@@ -239,3 +239,12 @@ def test_a_picture_that_lost_its_own_words_is_listed():
     r = dg.stripped(rows, "zqx", [])
     # "anime" and "art" were lost everywhere: common ground, not this picture's.
     assert r["pictures"] == [{"sha256": "odd", "words": ["dramatic", "harsh"]}]
+
+
+def test_removed_spans_point_at_the_words_to_write_back():
+    full = "Sunlight creates harsh rim lighting and the girl's dramatic shadows."
+    cap = "Sunlight creates rim lighting and the girl's shadows."
+    spans = dg.removed_spans(full, cap)
+    assert [full[a:b] for a, b in spans] == ["harsh", "dramatic"]
+    # Written back, nothing is marked any more.
+    assert dg.removed_spans(full, full) == []

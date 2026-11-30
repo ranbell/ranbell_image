@@ -69,8 +69,10 @@ _RATING = frozenset({
     "rating_general", "rating_safe", "rating_sensitive",
     "rating_questionable", "rating_explicit",
 })
-# "2.5d" is one word (a style), not "2" and a stray "5d".
+# "2.5d" is one word (a style), not "2" and a stray "5d"; "girl's" is "girl",
+# not "girl" and a stray "s" (the possessive is matched and dropped).
 _WORD_RE = re.compile(r"[0-9]+\.[0-9]+[a-z]*|[a-z0-9]+")
+_TOKEN_RE = re.compile(r"[0-9]+\.[0-9]+[a-z]*|[a-z0-9]+(?:['\u2019]s\b)?")
 
 
 def norm_tag(tag: str) -> str:
@@ -113,12 +115,19 @@ def image_tags(doc: dict, min_score: float = TAG_MIN_SCORE) -> list[str]:
 
 # ── Does a caption say it? ────────────────────────────────────────────────────
 
-_POSSESSIVE_RE = re.compile(r"['\u2019]s\b")
+def _tokens(text: str) -> list[tuple[str, int, int]]:
+    """(word, start, end) in the text, lower-cased, possessives dropped."""
+    out = []
+    for m in _TOKEN_RE.finditer(str(text or "").lower()):
+        w = m.group(0)
+        if w.endswith(("'s", "\u2019s")):
+            w = w[:-2]
+        out.append((w, m.start(), m.end()))
+    return out
 
 
 def _words(text: str) -> list[str]:
-    # "girl's" is "girl", not "girl" and a stray "s".
-    return _WORD_RE.findall(_POSSESSIVE_RE.sub("", str(text or "").lower()))
+    return [w for w, _, _ in _tokens(text)]
 
 
 def _forms(word: str) -> frozenset[str]:
@@ -251,7 +260,7 @@ def _stem(word: str) -> str:
     return word
 
 
-def _without_trigger(caption: str, trigger: str) -> str:
+def without_trigger(caption: str, trigger: str) -> str:
     text, trigger = (caption or "").strip(), (trigger or "").strip()
     if trigger and text.lower().startswith(trigger.lower()):
         text = text[len(trigger):].lstrip(" ,.:;")
@@ -264,16 +273,27 @@ def removed_words(full: str, caption: str) -> list[list[str]]:
     A word the caption says again in other form ("sitting" → "sits") is a
     rewording, not a removal, and is left out; so are stop words. Each run is
     what was taken out at one place, e.g. ["anime", "illustration"]."""
+    return [[w for w, _, _ in run] for run in _removed_tokens(full, caption)]
+
+
+def removed_spans(full: str, caption: str) -> list[list[int]]:
+    """Where in the full description the caption's removed words are, as
+    [start, end) pairs — for marking what to write back by hand."""
+    return [[a, b] for run in _removed_tokens(full, caption) for _, a, b in run]
+
+
+def _removed_tokens(full: str, caption: str) -> list[list[tuple[str, int, int]]]:
     from difflib import SequenceMatcher
 
-    src, dst = _words(full), _words(caption)
-    runs: list[list[str]] = []
+    src_t = _tokens(full)
+    src, dst = [w for w, _, _ in src_t], _words(caption)
+    runs: list[list[tuple[str, int, int]]] = []
     for op, a0, a1, b0, b1 in SequenceMatcher(None, src, dst, autojunk=False).get_opcodes():
         if op not in ("delete", "replace"):
             continue
         kept = {_stem(w) for w in dst[b0:b1]}
         reworded_subject = any(w in _SUBJECTS for w in dst[b0:b1])
-        run = [w for w in src[a0:a1] if w not in _STOP and _stem(w) not in kept
+        run = [t for t in src_t[a0:a1] if (w := t[0]) not in _STOP and _stem(w) not in kept
                and not w.isdigit() and len(w) > 1
                and not (reworded_subject and w in _SUBJECTS)]
         if run:
@@ -304,7 +324,7 @@ def stripped(rows: list[tuple[str, str, str]], trigger: str, targets: list[str])
     per_picture: dict[str, set[str]] = {}
     for sha, full, caption in rows:
         seen: set[str] = per_picture.setdefault(sha, set())
-        for run in removed_words(full, _without_trigger(caption, trigger)):
+        for run in removed_words(full, without_trigger(caption, trigger)):
             for k, w in enumerate(run):
                 # The word with a little of its run around it, not the run:
                 # a dropped sentence would make an unreadable "phrase".
@@ -338,7 +358,7 @@ def stripped(rows: list[tuple[str, str, str]], trigger: str, targets: list[str])
     per_target = []
     for target in targets or []:
         said = sum(1 for _, full, _ in rows if mentions(full, target))
-        left = sum(1 for _, _, cap in rows if mentions(_without_trigger(cap, trigger), target))
+        left = sum(1 for _, _, cap in rows if mentions(without_trigger(cap, trigger), target))
         per_target.append({"target": target, "in_full": said, "in_caption": left})
     return {"total": n, "words": words, "targets": per_target, "pictures": pictures}
 

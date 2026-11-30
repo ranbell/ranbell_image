@@ -53,8 +53,14 @@ def _db(request: Request):
 
 
 def _view(bucket: dict) -> dict:
+    trigger = bucket.get("trigger") or ""
     return bk.summary(bucket) | {
-        "items": bucket["items"],
+        # Where the caption dropped words of the full description, so a hand
+        # fix knows what to write back. Read fresh: the caption may be a hand
+        # edit, and putting a word back makes its mark go away.
+        "items": [it | {"removed": diagnose.removed_spans(
+            it.get("full_caption") or "", diagnose.without_trigger(it.get("caption") or "", trigger),
+        ) if it.get("full_caption") and it.get("caption") else []} for it in bucket["items"]],
         "absorb_ok": bucket.get("absorb_ok") or [],
         "captioning": captioner.is_captioning(bucket["id"]),
         "blockers": bk.export_blockers(bucket),
