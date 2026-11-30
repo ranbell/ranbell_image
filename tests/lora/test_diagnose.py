@@ -248,3 +248,13 @@ def test_removed_spans_point_at_the_words_to_write_back():
     assert [full[a:b] for a, b in spans] == ["harsh", "dramatic"]
     # Written back, nothing is marked any more.
     assert dg.removed_spans(full, full) == []
+
+
+def test_a_word_written_back_anywhere_is_no_longer_missing():
+    full = "Sunlight creates harsh rim lighting and dramatic shadows."
+    cap = "Sunlight creates rim lighting and shadows. harsh, dramatic"
+    assert dg.removed_spans(full, cap) == []
+    # Twice in the description, once in the caption: one is still missing.
+    full = "Soft light, soft shadows."
+    cap = "Light, soft shadows."
+    assert [full[a:b] for a, b in dg.removed_spans(full, cap)] == ["Soft"]

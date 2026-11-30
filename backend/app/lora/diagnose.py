@@ -298,7 +298,23 @@ def _removed_tokens(full: str, caption: str) -> list[list[tuple[str, int, int]]]
                and not (reworded_subject and w in _SUBJECTS)]
         if run:
             runs.append(run)
-    return runs
+    # A word written back anywhere in the caption is no longer missing — a
+    # hand fix often appends ("..., harsh, dramatic") instead of putting it
+    # back in place. Counted per word: "soft" twice in the description and
+    # once in the caption is still one "soft" missing.
+    missing = Counter(_stem(w) for w in src)
+    missing.subtract(Counter(_stem(w) for w in dst))
+    out: list[list[tuple[str, int, int]]] = []
+    for run in runs:
+        left = []
+        for t in run:
+            stem = _stem(t[0])
+            if missing[stem] > 0:
+                missing[stem] -= 1
+                left.append(t)
+        if left:
+            out.append(left)
+    return out
 
 
 def _kind(word: str) -> str:
