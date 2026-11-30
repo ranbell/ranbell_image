@@ -1,8 +1,10 @@
 <script setup>
 /**
  * Pre-training diagnosis of one bucket (backend `lora/diagnose.py`):
- * what the trigger will absorb besides its targets, how one-sided the set
- * was shot, and which pictures are the same picture twice.
+ * what the trigger will absorb besides its targets, what the strip step
+ * took out of the descriptions (light and medium words are what washed
+ * flt_style_ver2 out), how one-sided the set was shot, and which pictures
+ * are the same picture twice.
  *
  * Advice only — nothing here blocks an export. Fetched when unfolded and
  * when asked; captions and tags change under it, so it is never cached.
@@ -30,6 +32,16 @@ const risks = computed(() => (data.value?.burn_in || []).filter(r => r.status ==
 const intended = computed(() => (data.value?.burn_in || []).filter(r => r.status === 'intended'))
 const skewed = computed(() => (data.value?.skew || []).filter(r => r.skewed).length)
 const cov = computed(() => data.value?.coverage || {})
+
+// Light/colour words taken out of at least this share of the captions are
+// called out in the header: the trigger learns them as "how it is lit".
+const LIGHT_SHARE = 0.2
+const STRIP_SHOWN = 12
+const stripAll = ref(false)
+const strip = computed(() => data.value?.stripped || { total: 0, words: [], targets: [] })
+const stripWords = computed(() => stripAll.value ? strip.value.words : strip.value.words.slice(0, STRIP_SHOWN))
+const lightWords = computed(() => strip.value.words.filter(w => w.kind === 'light' && w.share >= LIGHT_SHARE))
+const oddTargets = computed(() => strip.value.targets.filter(x => !x.in_full || x.in_caption))
 
 async function load() {
   const mine = ++seq
@@ -84,9 +96,10 @@ function setAbsorb(tag, on) {
       <span class="font-semibold text-amber-200">{{ t('lora.diag.title') }}</span>
       <template v-if="data">
         <span v-if="risks.length" class="px-2 rounded-full bg-red-900/60 text-red-200">{{ t('lora.diag.risksN', { n: risks.length }) }}</span>
+        <span v-if="lightWords.length" class="px-2 rounded-full bg-orange-900/60 text-orange-200">{{ t('lora.diag.lightN', { n: lightWords.length }) }}</span>
         <span v-if="skewed" class="px-2 rounded-full bg-amber-900/60 text-amber-200">{{ t('lora.diag.skewedN', { n: skewed }) }}</span>
         <span v-if="data.duplicates.length" class="px-2 rounded-full bg-sky-900/60 text-sky-200">{{ t('lora.diag.dupsN', { n: data.duplicates.length }) }}</span>
-        <span v-if="!risks.length && !skewed && !data.duplicates.length && !data.too_few" class="text-emerald-300">{{ t('lora.diag.clean') }}</span>
+        <span v-if="!risks.length && !lightWords.length && !skewed && !data.duplicates.length && !data.too_few" class="text-emerald-300">{{ t('lora.diag.clean') }}</span>
       </template>
       <span class="ml-auto text-[11px] text-gray-500">{{ t('lora.diag.hint') }}</span>
     </button>
@@ -136,6 +149,43 @@ function setAbsorb(tag, on) {
               <button v-if="r.status === 'risk' && r.examples.length" type="button" @click="emit('focus', r.examples[0])"
                 class="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700">{{ t('lora.diag.toCaption') }}</button>
             </div>
+          </div>
+        </section>
+
+        <!-- What the strip step took out -->
+        <section v-if="strip.total" class="flex flex-col gap-1.5">
+          <h4 class="font-semibold text-gray-300">{{ t('lora.diag.stripTitle') }}</h4>
+          <p class="text-[11px] text-gray-500 leading-snug">{{ t('lora.diag.stripHelp') }}</p>
+          <p v-if="!strip.words.length" class="text-gray-500">{{ t('lora.diag.stripNone') }}</p>
+          <div v-for="w in stripWords" :key="w.word" class="flex items-center gap-2">
+            <span class="w-28 shrink-0 truncate font-mono"
+              :class="w.kind === 'light' ? 'text-orange-200' : w.kind === 'medium' ? 'text-violet-200' : 'text-gray-300'">{{ w.word }}</span>
+            <div class="w-24 shrink-0 h-2 rounded bg-gray-800 overflow-hidden" role="img" :aria-label="`${w.count} / ${strip.total}`">
+              <div class="h-full" :style="{ width: `${w.share * 100}%` }"
+                :class="w.kind === 'light' ? 'bg-orange-600' : w.kind === 'medium' ? 'bg-violet-600' : 'bg-slate-500'" />
+            </div>
+            <span class="w-14 shrink-0 text-[11px] text-gray-400 tabular-nums">{{ w.count }}/{{ strip.total }}</span>
+            <span v-if="w.kind !== 'other'" class="shrink-0 px-1.5 rounded text-[10px]"
+              :class="w.kind === 'light' ? 'bg-orange-900/50 text-orange-200' : 'bg-violet-900/50 text-violet-200'">
+              {{ t(`lora.diag.kind.${w.kind}`) }}
+            </span>
+            <span class="flex-1 min-w-0 truncate text-[11px] text-gray-500" :title="w.phrases.join(' / ')">{{ w.phrases.join(' / ') }}</span>
+            <button v-for="sha in w.examples" :key="sha" type="button" class="shrink-0" @click="emit('focus', sha)"
+              :title="t('lora.diag.toCaption')">
+              <img :src="`/api/thumbnails/${sha}.webp`" class="w-6 h-6 rounded object-cover hover:ring-2 ring-amber-400" loading="lazy" />
+            </button>
+          </div>
+          <button v-if="strip.words.length > STRIP_SHOWN" type="button" class="self-start text-[11px] text-gray-400 hover:text-gray-200"
+            @click="stripAll = !stripAll">
+            {{ stripAll ? t('lora.diag.showLess') : t('lora.diag.showAll', { n: strip.words.length }) }}
+          </button>
+          <div v-if="oddTargets.length" class="flex flex-col gap-0.5 mt-1">
+            <span class="text-[11px] text-gray-400">{{ t('lora.diag.targetCheck') }}</span>
+            <span v-for="x in oddTargets" :key="x.target" class="text-[11px]">
+              <span class="font-mono text-amber-200">{{ x.target }}</span>
+              <span v-if="!x.in_full" class="text-gray-400"> — {{ t('lora.diag.targetNeverSaid') }}</span>
+              <span v-else class="text-red-300"> — {{ t('lora.diag.targetLeft', { n: x.in_caption }) }}</span>
+            </span>
           </div>
         </section>
 

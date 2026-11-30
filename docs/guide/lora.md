@@ -98,6 +98,21 @@ When everything is "done", open **"Full"** on a few rows and compare with the fi
 Hand edits are never overwritten by a recompute. To rebuild them after changing the targets, press
 "Rebuild hand-edited too". Remove off-style pictures with "Remove" so the result does not blur.
 
+### Pre-training check
+
+**🩺 Pre-training check** above the caption list forecasts what the trigger will learn besides its targets.
+
+- **Burn-in forecast**: things in most pictures that the captions leave out (read from WD14 tags)
+- **What the trigger learns**: the words the strip took out of the full descriptions, and how many captions lost each.
+  **Light/colour** words (bright, soft lighting, pastel…) and **style/medium** words (anime illustration…) are marked.
+  Many light and colour words taken out wash pictures out at higher strength, and the prompt's lighting stops working.
+  A target that never appears in a description is probably a typo
+- **Composition skew**: one distance, angle, place or time of day for nearly every picture
+- **Near-duplicates**: the same picture twice
+
+> For a style LoRA, put only how it is painted (flat colors, cel shading…) in the targets and leave
+> brightness and lighting words out: let the captions keep describing the light.
+
 ---
 
 ## 4. Export

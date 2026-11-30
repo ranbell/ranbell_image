@@ -9,9 +9,14 @@ because each caption is written alone.
 
 The library already knows enough to say it before the card spends an hour
 on it: every picture's WD14 tags, every picture's caption, the slots a tag
-belongs to (`tags.conflict`). Three readings, no model calls:
+belongs to (`tags.conflict`). Four readings, no model calls:
 
 - **burn-in**: tags most pictures have and most captions do not say
+- **stripped**: what the strip step took out of the VLM's description — the
+  words the trigger is told to stand for. WD14 hardly tags style or light,
+  so burn-in cannot see "bright daylight" taken out of half the captions;
+  this can (flt_style_ver2, 2026-11: the trigger learned "brighter", and
+  faces washed out at strength 1)
 - **skew**:    one camera distance, one angle, one room, one hour for nearly all
 - **duplicates**: pictures that are the same picture (dHash), which weigh twice
 
@@ -180,6 +185,131 @@ def burn_in(rows: list[tuple[str, list[str], str]], absorb_ok: list[str] | None 
     return out
 
 
+# ── What the strip step took out ──────────────────────────────────────────────
+
+#: Words that carry nothing on their own once taken out of a sentence.
+_STOP = frozenset("""
+a an the of and or with in on at to for from by as into onto over under near
+is are was were be been being has have had it its this that these those their
+her his him she he they them there here while which who whose where when
+very slightly some each one two three four five both all also than then
+featuring features feature using uses use shot captured rendered drawn depicted
+style styled look looks looking appearance overall entire whole scene image
+picture composition perspective amidst against throughout across through
+""".split())
+
+#: Words about light and colour, and about the medium. Taken out, they are
+#: learned by the trigger as how the picture is lit or what it is drawn as —
+#: which comes back as a washed-out or recoloured picture at high strength.
+_LIGHT = frozenset("""
+bright brightly brightness light lighting lit lights sunlit sunlight sunny daylight
+soft diffused diffuse glow glowing glowy luminous radiant airy shadow shadows shading
+shaded highlight highlights contrast exposure overexposed backlit backlighting
+pastel pastels colour colours color colors colored coloured colorful colourful vivid
+vibrant saturated desaturated muted pale warm cool tone tones toned hue hues palette
+gradient gradients gradation monochrome golden volumetric cinematic haze hazy
+illuminate illuminates illuminated illuminating illumination sidelighting rim
+rays sunbeams glows dim dark darker high key lowkey
+""".split())
+_MEDIUM = frozenset("""
+anime illustration illustrated manga cartoon cel vector flat painting painted
+watercolor watercolour sketch drawing digital render rendered photograph photo
+photorealistic realistic lineart lines linework art artwork
+""".split())
+
+#: Rows returned, most frequent first.
+STRIP_TOP = 40
+
+
+def _stem(word: str) -> str:
+    """Enough to see "sitting" and "sits" as one word, not a real stemmer.
+    Used only to tell a removal from a rewording."""
+    for suffix in ("ing", "ies", "es", "ed", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            word = word[: -len(suffix)]
+            break
+    if len(word) > 3 and word[-1] == word[-2]:
+        word = word[:-1]  # "sitt" → "sit"
+    return word
+
+
+def _without_trigger(caption: str, trigger: str) -> str:
+    text, trigger = (caption or "").strip(), (trigger or "").strip()
+    if trigger and text.lower().startswith(trigger.lower()):
+        text = text[len(trigger):].lstrip(" ,.:;")
+    return text
+
+
+def removed_words(full: str, caption: str) -> list[list[str]]:
+    """The runs of words the caption dropped from the full description.
+
+    A word the caption says again in other form ("sitting" → "sits") is a
+    rewording, not a removal, and is left out; so are stop words. Each run is
+    what was taken out at one place, e.g. ["anime", "illustration"]."""
+    from difflib import SequenceMatcher
+
+    src, dst = _words(full), _words(caption)
+    runs: list[list[str]] = []
+    for op, a0, a1, b0, b1 in SequenceMatcher(None, src, dst, autojunk=False).get_opcodes():
+        if op not in ("delete", "replace"):
+            continue
+        kept = {_stem(w) for w in dst[b0:b1]}
+        run = [w for w in src[a0:a1] if w not in _STOP and _stem(w) not in kept
+               and not w.isdigit()]
+        if run:
+            runs.append(run)
+    return runs
+
+
+def _kind(word: str) -> str:
+    return "light" if word in _LIGHT else "medium" if word in _MEDIUM else "other"
+
+
+def stripped(rows: list[tuple[str, str, str]], trigger: str, targets: list[str]) -> dict[str, Any]:
+    """What the trigger is told to stand for, read from the captions.
+
+    ``rows`` is (sha, full description, caption) for each captioned picture.
+    ``words``: each word taken out, the number of captions it was taken out
+    of, and the phrases it was in (most common first). ``targets``: for each
+    learning target, how many full descriptions say it word for word and how
+    many captions still do — a target no description says is a typo or a word
+    the VLM never uses (the strip still reads meaning, so it may yet have
+    removed its paraphrases)."""
+    n = len(rows)
+    word_count: Counter[str] = Counter()
+    phrases: dict[str, Counter[str]] = {}
+    examples: dict[str, list[str]] = {}
+    for sha, full, caption in rows:
+        seen: set[str] = set()
+        for run in removed_words(full, _without_trigger(caption, trigger)):
+            for k, w in enumerate(run):
+                # The word with a little of its run around it, not the run:
+                # a dropped sentence would make an unreadable "phrase".
+                phrase = " ".join(run[max(0, k - 2):k + 3])
+                phrases.setdefault(w, Counter())[phrase] += 1
+                if w not in seen:
+                    seen.add(w)
+                    word_count[w] += 1
+                    ex = examples.setdefault(w, [])
+                    if len(ex) < EXAMPLES:
+                        ex.append(sha)
+    words = [{
+        "word": w,
+        "count": c,
+        "share": round(c / n, 3) if n else 0.0,
+        "kind": _kind(w),
+        "phrases": [p for p, _ in phrases[w].most_common(3)],
+        "examples": examples[w],
+    } for w, c in word_count.most_common(STRIP_TOP)]
+
+    per_target = []
+    for target in targets or []:
+        said = sum(1 for _, full, _ in rows if mentions(full, target))
+        left = sum(1 for _, _, cap in rows if mentions(_without_trigger(cap, trigger), target))
+        per_target.append({"target": target, "in_full": said, "in_caption": left})
+    return {"total": n, "words": words, "targets": per_target}
+
+
 def _slot_value(slot: str, tag: str) -> str:
     """Synonyms of one camera angle count as one value."""
     if slot == "camera_pitch":
@@ -282,7 +412,7 @@ def _hash_docs(docs: dict[str, dict]) -> tuple[dict[str, int], int]:
 
 
 async def diagnose(db, bucket: dict) -> dict[str, Any]:
-    """All three readings for one bucket. Computed on request, never stored:
+    """All four readings for one bucket. Computed on request, never stored:
     captions and tags change under it and a stale diagnosis would mislead."""
     items = bucket.get("items") or []
     shas = [it["sha256"] for it in items]
@@ -304,6 +434,12 @@ async def diagnose(db, bucket: dict) -> dict[str, Any]:
             continue
         rows.append((it["sha256"], tags, caption))
 
+    # Read from the bucket alone: a picture without WD14 tags still has a
+    # description and a caption.
+    strip_rows = [(it["sha256"], it.get("full_caption") or "", it.get("caption") or "")
+                  for it in items if (it.get("full_caption") or "").strip()
+                  and (it.get("caption") or "").strip()]
+
     hashes, unreadable = await asyncio.to_thread(_hash_docs, docs)
     return {
         "images": len(items),
@@ -315,6 +451,7 @@ async def diagnose(db, bucket: dict) -> dict[str, Any]:
         },
         "too_few": len(rows) < MIN_IMAGES,
         "burn_in": burn_in(rows, bucket.get("absorb_ok")),
+        "stripped": stripped(strip_rows, bucket.get("trigger") or "", bucket.get("targets") or []),
         "skew": skew(tag_lists),
         "duplicates": near_duplicates(hashes),
         "thresholds": {

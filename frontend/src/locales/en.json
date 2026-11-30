@@ -2267,7 +2267,20 @@
         "posture": "Posture",
         "room": "Place",
         "time_of_day": "Time of day"
-      }
+      },
+      "lightN": "{n} light/colour words",
+      "stripTitle": "What the trigger learns (words the strip took out)",
+      "stripHelp": "Words taken out of the VLM's full description by the strip step; the number is how many captions lost them. The trigger learns all of these. Many light and colour words wash pictures out or shift their colours at higher strength, and the prompt's lighting stops working. A style or medium word taken out of every caption makes the trigger learn that medium too.",
+      "stripNone": "The strip took nothing out",
+      "kind": {
+        "light": "light/colour",
+        "medium": "style/medium"
+      },
+      "showAll": "Show all ({n} words)",
+      "showLess": "Show less",
+      "targetCheck": "Learning targets",
+      "targetNeverSaid": "never appears word for word in a description (a typo? the strip may still have removed paraphrases)",
+      "targetLeft": "still in {n} captions"
     }
   },
   "loraSheet": {
@@ -2320,7 +2333,11 @@
     "swapAspect": "Swap width and height",
     "aspectPreset": "Aspect ratio preset (fills in the numbers)",
     "aspectCustom": "Custom",
-    "aspectGroup": { "square": "Square", "portrait": "Portrait", "landscape": "Landscape" },
+    "aspectGroup": {
+      "square": "Square",
+      "portrait": "Portrait",
+      "landscape": "Landscape"
+    },
     "megapixels": "Pixel count (1 MP = 1024×1024)",
     "foreignSource": "This picture was drawn by another model (text encoder: {types}), so only its prompt, seed and aspect ratio carry over. Models and sampling stay as they were.",
     "foreignSourceUnknown": "This picture's graph has no Krea2 text encoder, so only its prompt, seed and aspect ratio carry over. Models and sampling stay as they were.",

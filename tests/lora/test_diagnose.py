@@ -164,3 +164,39 @@ async def test_diagnose_counts_what_it_could_not_read(tmp_path):
 async def test_diagnose_an_empty_bucket():
     out = await dg.diagnose(FakeDb({}), bk.new_bucket("x", slug="x"))
     assert out["images"] == 0 and out["too_few"] and out["burn_in"] == [] and out["duplicates"] == []
+
+
+# ── what the strip step took out ──────────────────────────────────────────────
+
+def test_removed_words_are_the_dropped_runs_not_the_rewordings():
+    full = "Anime illustration of a girl sitting by a bright window, with flat colors and soft lighting."
+    cap = "A girl sits by a window."
+    runs = dg.removed_words(full, cap)
+    words = [w for run in runs for w in run]
+    assert ["anime", "illustration"] in runs
+    assert {"bright", "flat", "colors", "soft", "lighting"} <= set(words)
+    # "sitting" → "sits" is grammar the strip tidied, not something taken out.
+    assert "sitting" not in words and "girl" not in words
+
+
+def test_stripped_counts_captions_and_marks_light_and_medium():
+    rows = [
+        (f"s{i}", "Anime illustration of a woman in bright daylight.", "zqx, A woman in daylight.")
+        for i in range(4)
+    ] + [("s4", "Anime illustration of a cat on a sofa.", "zqx, A cat on a sofa.")]
+    r = dg.stripped(rows, "zqx", ["anime illustration", "bright", "brigth"])
+    words = {w["word"]: w for w in r["words"]}
+    assert r["total"] == 5
+    assert words["anime"]["count"] == 5 and words["anime"]["kind"] == "medium"
+    assert words["bright"]["count"] == 4 and words["bright"]["kind"] == "light"
+    assert words["bright"]["phrases"] == ["bright"]
+    assert "zqx" not in words  # the trigger is put in front, not taken out
+    targets = {t["target"]: t for t in r["targets"]}
+    assert targets["bright"] == {"target": "bright", "in_full": 4, "in_caption": 0}
+    # A target no description says word for word: a typo, most likely.
+    assert targets["brigth"]["in_full"] == 0
+
+
+def test_stripped_on_nothing():
+    assert dg.stripped([], "zqx", ["x"]) == {
+        "total": 0, "words": [], "targets": [{"target": "x", "in_full": 0, "in_caption": 0}]}
