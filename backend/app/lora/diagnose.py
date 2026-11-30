@@ -69,7 +69,8 @@ _RATING = frozenset({
     "rating_general", "rating_safe", "rating_sensitive",
     "rating_questionable", "rating_explicit",
 })
-_WORD_RE = re.compile(r"[a-z0-9]+")
+# "2.5d" is one word (a style), not "2" and a stray "5d".
+_WORD_RE = re.compile(r"[0-9]+\.[0-9]+[a-z]*|[a-z0-9]+")
 
 
 def norm_tag(tag: str) -> str:
@@ -112,8 +113,12 @@ def image_tags(doc: dict, min_score: float = TAG_MIN_SCORE) -> list[str]:
 
 # ── Does a caption say it? ────────────────────────────────────────────────────
 
+_POSSESSIVE_RE = re.compile(r"['\u2019]s\b")
+
+
 def _words(text: str) -> list[str]:
-    return _WORD_RE.findall(str(text or "").lower())
+    # "girl's" is "girl", not "girl" and a stray "s".
+    return _WORD_RE.findall(_POSSESSIVE_RE.sub("", str(text or "").lower()))
 
 
 def _forms(word: str) -> frozenset[str]:
@@ -214,7 +219,16 @@ rays sunbeams glows dim dark darker high key lowkey
 _MEDIUM = frozenset("""
 anime illustration illustrated manga cartoon cel vector flat painting painted
 watercolor watercolour sketch drawing digital render rendered photograph photo
-photorealistic realistic lineart lines linework art artwork
+photorealistic realistic lineart lines linework art artwork aesthetic
+2d 2.5d 3d chibi
+""".split())
+
+#: Who a picture is about. The strip prompt replaces a removed subject with a
+#: neutral word ("a woman", "the character"), so one of these swapped for
+#: another is a rewording, not something taken out.
+_SUBJECTS = frozenset("""
+girl girls boy boys woman women man men lady person people character characters
+figure figures subject subjects child children kid kids female male outfit
 """.split())
 
 #: Rows returned, most frequent first.
@@ -254,8 +268,10 @@ def removed_words(full: str, caption: str) -> list[list[str]]:
         if op not in ("delete", "replace"):
             continue
         kept = {_stem(w) for w in dst[b0:b1]}
+        reworded_subject = any(w in _SUBJECTS for w in dst[b0:b1])
         run = [w for w in src[a0:a1] if w not in _STOP and _stem(w) not in kept
-               and not w.isdigit()]
+               and not w.isdigit() and len(w) > 1
+               and not (reworded_subject and w in _SUBJECTS)]
         if run:
             runs.append(run)
     return runs

@@ -213,3 +213,19 @@ async def test_diagnose_says_how_many_hand_captions_still_read_the_old_targets()
     bk.update_settings(b, targets=["flat colors"])  # the hand caption is not redone
     out = await dg.diagnose(FakeDb({}), b)
     assert out["stripped"]["stale"] == 1
+
+
+def test_possessives_and_swapped_subjects_are_not_taken_out():
+    full = "Anime illustration of a girl. The anime girl's clothing has cel shading."
+    cap = "A girl. The character's clothing has nothing special."
+    words = [w for run in dg.removed_words(full, cap) for w in run]
+    assert "s" not in words and "girl" not in words
+    assert "anime" in words and "cel" in words
+
+
+def test_a_dimension_word_stays_one_word_and_is_a_medium():
+    full = "Anime illustration with a 2.5D aesthetic of a young woman."
+    cap = "A young woman."
+    r = dg.stripped([("a", full, "zqx, " + cap)], "zqx", [])
+    words = {w["word"]: w["kind"] for w in r["words"]}
+    assert words.get("2.5d") == "medium" and "5d" not in words
