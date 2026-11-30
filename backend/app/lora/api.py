@@ -253,6 +253,18 @@ async def resume_captions(bucket_id: str, request: Request):
     return _view(bucket) | {"queued": n}
 
 
+@router.post("/buckets/{bucket_id}/stop")
+async def stop_captions(bucket_id: str, request: Request):
+    """Stop the caption job. Pictures still waiting stay waiting, with their
+    old captions, until "resume" (or anything else that queues the bucket,
+    a backend restart included) starts the job again."""
+    bucket = await _load(request, bucket_id)
+    job_id = captioner._active.job(bucket_id)
+    spooler = getattr(request.app.state, "spooler", None)
+    stopped = bool(job_id and spooler is not None and await spooler.cancel(job_id))
+    return _view(bucket) | {"stopped": stopped}
+
+
 @router.post("/buckets/{bucket_id}/export")
 async def export_bucket(bucket_id: str, request: Request):
     from ..spooler.models import JobLane

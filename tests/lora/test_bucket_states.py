@@ -235,3 +235,42 @@ def test_a_target_change_does_not_skip_a_describe_in_waiting():
     bk.update_settings(b, targets=["bright"])  # changed while they wait
     assert [it["status"] for it in b["items"]] == [bk.PENDING_DESCRIBE] * 2
     assert bk.next_pending(b)["status"] == bk.PENDING_DESCRIBE
+
+
+def test_stop_cancels_the_caption_job_and_leaves_pictures_waiting(monkeypatch):
+    from app.lora import api, captioner
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    b = _bucket()
+    bk.add_items(b, ["a", "b"])
+
+    async def load(db, bucket_id):
+        return b if bucket_id == b["id"] else None
+    monkeypatch.setattr(api.bk, "load", load)
+
+    class Spooler:
+        def __init__(self):
+            self._registry = {"cap-1": object()}
+            self.cancelled = []
+
+        async def cancel(self, job_id):
+            self.cancelled.append(job_id)
+            self._registry.pop(job_id, None)
+            return True
+
+    app = FastAPI()
+    app.include_router(api.router)
+    app.state.db, app.state.spooler = object(), Spooler()
+    captioner._active.claim(b["id"], app.state.spooler)
+    captioner._active.submitted(b["id"], "cap-1")
+    client = TestClient(app)
+
+    r = client.post(f"/api/lora/buckets/{b['id']}/stop")
+    assert r.status_code == 200 and r.json()["stopped"] is True
+    assert app.state.spooler.cancelled == ["cap-1"]
+    assert not captioner.is_captioning(b["id"])
+    # Nothing was thrown away: both still wait for "resume".
+    assert bk.pending_count(b) == 2
+    # Nothing to stop is not an error.
+    assert client.post(f"/api/lora/buckets/{b['id']}/stop").json()["stopped"] is False

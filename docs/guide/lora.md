@@ -98,6 +98,7 @@ When everything is "done", open **"Full"** on a few rows and compare with the fi
 Hand edits are never overwritten by a recompute. To rebuild them after changing the targets, press
 "Rebuild hand-edited too". Remove off-style pictures with "Remove" so the result does not blur.
 After the describe prompt changes (a ranbell update, say), "Describe all again" has the VLM look at every picture again. It starts on the second press and replaces hand-edited captions too.
+"⏹ Stop" stops captioning; waiting pictures stay waiting and "Resume" goes on from there.
 
 ### Pre-training check
 

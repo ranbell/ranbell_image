@@ -2286,7 +2286,9 @@
     "redescribeAll": "Describe all again",
     "redescribeAllConfirm": "Hand edits go too. Describe all {n} again",
     "redescribeAllHelp": "The VLM looks at every picture again and rewrites the captions — after the describe prompt changed. Hand-edited captions are replaced too",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "stop": "Stop",
+    "stopHelp": "Stops captioning. Waiting pictures stay waiting; \"Resume\" goes on from there"
   },
   "loraSheet": {
     "title": "📊 LoRA comparison sheet",

@@ -253,6 +253,16 @@ async function redescribeAll() {
   await recaption({ shas: [], step: 'describe', force: true })
 }
 
+// Stop the caption job; waiting pictures stay waiting ("resume" goes on).
+async function stopCaptions() {
+  busy.value = true
+  writeSeq++
+  try {
+    adopt(await api(`/api/lora/buckets/${current.value.id}/stop`, { method: 'POST' }))
+  } catch (e) { toast(e.message, 'error') }
+  finally { busy.value = false }
+}
+
 // "Resume": only the pictures that were waiting when the job stopped.
 async function resume() {
   busy.value = true
@@ -527,6 +537,9 @@ onBeforeUnmount(() => {
             <span v-if="counts.error" class="text-red-300">{{ t('lora.errorsN', { n: counts.error }) }}</span>
             <span v-if="counts.stale" class="text-sky-300">{{ t('lora.staleN', { n: counts.stale }) }}</span>
 
+            <button v-if="current.captioning" type="button" :disabled="busy" @click="stopCaptions"
+              :title="t('lora.stopHelp')"
+              class="px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 disabled:opacity-40">⏹ {{ t('lora.stop') }}</button>
             <button v-if="stalled" type="button" @click="resume"
               class="px-2 py-1 rounded-lg bg-amber-800/60 hover:bg-amber-700">{{ t('lora.resume') }}</button>
             <button v-if="counts.error" type="button" @click="recaption({ shas: current.items.filter(i => i.status === 'error').map(i => i.sha256), step: 'describe' })"
