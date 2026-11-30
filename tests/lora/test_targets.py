@@ -53,3 +53,10 @@ def test_an_unavailable_switch_changes_nothing(two_targets):
     with pytest.raises(bk.BucketError):
         bk.update_settings(b, target_model="planned", trigger="changed")
     assert b["target_model"] == "krea2" and b["trigger"] == "t"
+
+
+def test_the_krea2_prompt_asks_for_the_camera_every_time():
+    # An unsaid eye-level shot is learned by the trigger (flt_style_ver2).
+    prompt = captioner.describe_prompt(target_model="krea2")
+    assert "even for an ordinary shot" in prompt
+    assert "eye level" in prompt and "full body" in prompt

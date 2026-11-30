@@ -451,7 +451,10 @@ async def diagnose(db, bucket: dict) -> dict[str, Any]:
         },
         "too_few": len(rows) < MIN_IMAGES,
         "burn_in": burn_in(rows, bucket.get("absorb_ok")),
-        "stripped": stripped(strip_rows, bucket.get("trigger") or "", bucket.get("targets") or []),
+        # Hand captions the last target change did not reach: the reading is
+        # of the captions as they are, so these still show the old strip.
+        "stripped": stripped(strip_rows, bucket.get("trigger") or "", bucket.get("targets") or [])
+        | {"stale": sum(1 for it in items if it.get("stale"))},
         "skew": skew(tag_lists),
         "duplicates": near_duplicates(hashes),
         "thresholds": {

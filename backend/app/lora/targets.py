@@ -67,6 +67,13 @@ def _prose_describe(spec_key: str) -> Callable[[str, list[str]], str]:
             "anime illustration, 3D render, ...), then each person or subject — what they "
             "are, what they are doing, pose, hands, face and expression, hair, body, "
             "clothing — then objects, the setting, composition and camera angle, light and colour.",
+            # An unsaid ordinary shot is shared by most pictures, so the trigger
+            # learned it: flt_style_ver2 turned a prompted dutch angle into an
+            # eye-level front view (2026-12). Say the camera every time.
+            "- Always say where the camera is, even for an ordinary shot: its height "
+            "(eye level, high angle from above, low angle from below, or a dutch angle), "
+            "the side it sees the subject from (front, three-quarter, side, or back view) "
+            "and the framing (close-up, upper body, cowboy shot, or full body).",
             "- Write flowing, specific English sentences, the way a good caption reads. "
             "Attach each detail to the thing it belongs to.",
             spec["text"],

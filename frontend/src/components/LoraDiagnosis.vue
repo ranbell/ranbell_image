@@ -38,7 +38,7 @@ const cov = computed(() => data.value?.coverage || {})
 const LIGHT_SHARE = 0.2
 const STRIP_SHOWN = 12
 const stripAll = ref(false)
-const strip = computed(() => data.value?.stripped || { total: 0, words: [], targets: [] })
+const strip = computed(() => data.value?.stripped || { total: 0, words: [], targets: [], stale: 0 })
 const stripWords = computed(() => stripAll.value ? strip.value.words : strip.value.words.slice(0, STRIP_SHOWN))
 const lightWords = computed(() => strip.value.words.filter(w => w.kind === 'light' && w.share >= LIGHT_SHARE))
 const oddTargets = computed(() => strip.value.targets.filter(x => !x.in_full || x.in_caption))
@@ -156,6 +156,9 @@ function setAbsorb(tag, on) {
         <section v-if="strip.total" class="flex flex-col gap-1.5">
           <h4 class="font-semibold text-gray-300">{{ t('lora.diag.stripTitle') }}</h4>
           <p class="text-[11px] text-gray-500 leading-snug">{{ t('lora.diag.stripHelp') }}</p>
+          <p v-if="strip.stale" class="px-2 py-1 rounded-lg bg-sky-950/50 border border-sky-800/60 text-sky-200 leading-snug">
+            {{ t('lora.diag.stripStale', { n: strip.stale }) }}
+          </p>
           <p v-if="!strip.words.length" class="text-gray-500">{{ t('lora.diag.stripNone') }}</p>
           <div v-for="w in stripWords" :key="w.word" class="flex items-center gap-2">
             <span class="w-28 shrink-0 truncate font-mono"

@@ -27,6 +27,7 @@ const settings = ref({ name: '', trigger: '', targets: [] })
 const drafts = ref({})           // sha → caption being edited
 const openFull = ref(new Set())  // sha whose full description is unfolded
 const confirmDelete = ref(false)
+const confirmRedescribe = ref(false)  // 'describe all' asks twice: hand edits go
 const targetModels = ref([])     // [{id, label, caption_style}] the trainer side supports
 const newTarget = ref('')
 // Exports run per bucket: one bucket's export does not lock the others.
@@ -131,6 +132,7 @@ async function openBucket(id) {
   wantedId.value = id
   loading.value = true
   confirmDelete.value = false
+  confirmRedescribe.value = false
   try { adopt(await api(`/api/lora/buckets/${id}`)) }
   catch (e) { toast(e.message, 'error') }
   finally { loading.value = false }
@@ -241,6 +243,14 @@ async function recaption({ shas = [], step = 'strip', force = false } = {}) {
     adopt(b)
   } catch (e) { toast(e.message, 'error') }
   finally { busy.value = false }
+}
+
+// Every picture looked at again by the VLM — after the describe prompt
+// changed, say. Hand edits are replaced, so the first press only asks.
+async function redescribeAll() {
+  if (!confirmRedescribe.value) { confirmRedescribe.value = true; return }
+  confirmRedescribe.value = false
+  await recaption({ shas: [], step: 'describe', force: true })
 }
 
 // "Resume": only the pictures that were waiting when the job stopped.
@@ -523,6 +533,14 @@ onBeforeUnmount(() => {
               class="px-2 py-1 rounded-lg bg-red-900/60 hover:bg-red-800">{{ t('lora.retryErrors') }}</button>
             <button v-if="counts.stale" type="button" @click="recaption({ shas: current.items.filter(i => i.stale).map(i => i.sha256), step: 'strip', force: true })"
               class="px-2 py-1 rounded-lg bg-sky-900/60 hover:bg-sky-800">{{ t('lora.overwriteStale') }}</button>
+            <button v-if="current.items.length && !counts.pending" type="button" :disabled="busy" @click="redescribeAll"
+              :title="t('lora.redescribeAllHelp')"
+              class="px-2 py-1 rounded-lg disabled:opacity-40"
+              :class="confirmRedescribe ? 'bg-amber-700 text-white' : 'bg-gray-800 text-gray-400 hover:text-gray-200'">
+              {{ confirmRedescribe ? t('lora.redescribeAllConfirm', { n: current.items.length }) : t('lora.redescribeAll') }}
+            </button>
+            <button v-if="confirmRedescribe" type="button" class="text-gray-500 hover:text-gray-300"
+              @click="confirmRedescribe = false">{{ t('lora.cancel') }}</button>
 
             <div class="ml-auto flex items-center gap-2">
               <button v-if="incomingNew.length" type="button" :disabled="busy" @click="addIncoming"

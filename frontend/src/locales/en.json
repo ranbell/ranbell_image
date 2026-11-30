@@ -2280,8 +2280,13 @@
       "showLess": "Show less",
       "targetCheck": "Learning targets",
       "targetNeverSaid": "never appears word for word in a description (a typo? the strip may still have removed paraphrases)",
-      "targetLeft": "still in {n} captions"
-    }
+      "targetLeft": "still in {n} captions",
+      "stripStale": "⚠ {n} hand-edited captions have not been rebuilt since the targets changed, and this count still includes their old wording. Press \"Rebuild hand-edited too\" to count them under the new targets (words you added by hand are lost)."
+    },
+    "redescribeAll": "Describe all again",
+    "redescribeAllConfirm": "Hand edits go too. Describe all {n} again",
+    "redescribeAllHelp": "The VLM looks at every picture again and rewrites the captions — after the describe prompt changed. Hand-edited captions are replaced too",
+    "cancel": "Cancel"
   },
   "loraSheet": {
     "title": "📊 LoRA comparison sheet",

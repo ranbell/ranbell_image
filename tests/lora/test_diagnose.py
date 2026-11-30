@@ -200,3 +200,16 @@ def test_stripped_counts_captions_and_marks_light_and_medium():
 def test_stripped_on_nothing():
     assert dg.stripped([], "zqx", ["x"]) == {
         "total": 0, "words": [], "targets": [{"target": "x", "in_full": 0, "in_caption": 0}]}
+
+
+@pytest.mark.asyncio
+async def test_diagnose_says_how_many_hand_captions_still_read_the_old_targets():
+    b = bk.new_bucket("x", slug="x", trigger="zqx", targets=["bright"])
+    bk.add_items(b, ["a", "b"])
+    for sha in ("a", "b"):
+        bk.apply_described(b, sha, "A woman in bright daylight.")
+        bk.apply_stripped(b, sha, "zqx, A woman in daylight.", expected_full="A woman in bright daylight.")
+    bk.set_caption(b, "a", "zqx, A woman in daylight, eye level.")
+    bk.update_settings(b, targets=["flat colors"])  # the hand caption is not redone
+    out = await dg.diagnose(FakeDb({}), b)
+    assert out["stripped"]["stale"] == 1
