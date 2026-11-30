@@ -233,6 +233,10 @@ figure figures subject subjects child children kid kids female male outfit
 
 #: Rows returned, most frequent first.
 STRIP_TOP = 40
+#: A picture that lost this many words no other caption lost is listed: one
+#: picture's lighting sentence taken apart ("harsh", "dramatic", "sharp") is
+#: hidden among dozens of one-off words, and it is fixed in that one caption.
+OWN_WORDS_MIN = 2
 
 
 def _stem(word: str) -> str:
@@ -285,6 +289,8 @@ def stripped(rows: list[tuple[str, str, str]], trigger: str, targets: list[str])
     """What the trigger is told to stand for, read from the captions.
 
     ``rows`` is (sha, full description, caption) for each captioned picture.
+    ``pictures``: pictures that lost OWN_WORDS_MIN or more words no other
+    caption lost, with those words — the strip over-reaching in one caption.
     ``words``: each word taken out, the number of captions it was taken out
     of, and the phrases it was in (most common first). ``targets``: for each
     learning target, how many full descriptions say it word for word and how
@@ -295,8 +301,9 @@ def stripped(rows: list[tuple[str, str, str]], trigger: str, targets: list[str])
     word_count: Counter[str] = Counter()
     phrases: dict[str, Counter[str]] = {}
     examples: dict[str, list[str]] = {}
+    per_picture: dict[str, set[str]] = {}
     for sha, full, caption in rows:
-        seen: set[str] = set()
+        seen: set[str] = per_picture.setdefault(sha, set())
         for run in removed_words(full, _without_trigger(caption, trigger)):
             for k, w in enumerate(run):
                 # The word with a little of its run around it, not the run:
@@ -318,12 +325,22 @@ def stripped(rows: list[tuple[str, str, str]], trigger: str, targets: list[str])
         "examples": examples[w],
     } for w, c in word_count.most_common(STRIP_TOP)]
 
+    # Words only this picture lost: not learned by the trigger (one picture
+    # is no common ground), but that caption no longer says what it shows.
+    pictures = []
+    for sha, lost in per_picture.items():
+        own = sorted((w for w in lost if word_count[w] == 1),
+                     key=lambda w: (_kind(w) != "light", w))
+        if len(own) >= OWN_WORDS_MIN:
+            pictures.append({"sha256": sha, "words": own})
+    pictures.sort(key=lambda r: (-len(r["words"]), r["sha256"]))
+
     per_target = []
     for target in targets or []:
         said = sum(1 for _, full, _ in rows if mentions(full, target))
         left = sum(1 for _, _, cap in rows if mentions(_without_trigger(cap, trigger), target))
         per_target.append({"target": target, "in_full": said, "in_caption": left})
-    return {"total": n, "words": words, "targets": per_target}
+    return {"total": n, "words": words, "targets": per_target, "pictures": pictures}
 
 
 def _slot_value(slot: str, tag: str) -> str:

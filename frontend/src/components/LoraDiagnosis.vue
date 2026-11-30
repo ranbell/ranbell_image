@@ -38,8 +38,12 @@ const cov = computed(() => data.value?.coverage || {})
 const LIGHT_SHARE = 0.2
 const STRIP_SHOWN = 12
 const stripAll = ref(false)
-const strip = computed(() => data.value?.stripped || { total: 0, words: [], targets: [], stale: 0 })
-const stripWords = computed(() => stripAll.value ? strip.value.words : strip.value.words.slice(0, STRIP_SHOWN))
+const strip = computed(() => data.value?.stripped || { total: 0, words: [], targets: [], stale: 0, pictures: [] })
+// A word lost from one caption is no common ground for the trigger to learn;
+// those wait behind "show all" so the shared ones are not buried.
+const stripShared = computed(() => strip.value.words.filter(w => w.count > 1))
+const stripWords = computed(() => stripAll.value ? strip.value.words : stripShared.value.slice(0, STRIP_SHOWN))
+const stripHidden = computed(() => strip.value.words.length - Math.min(stripShared.value.length, STRIP_SHOWN))
 const lightWords = computed(() => strip.value.words.filter(w => w.kind === 'light' && w.share >= LIGHT_SHARE))
 const oddTargets = computed(() => strip.value.targets.filter(x => !x.in_full || x.in_caption))
 
@@ -178,10 +182,21 @@ function setAbsorb(tag, on) {
               <img :src="`/api/thumbnails/${sha}.webp`" class="w-6 h-6 rounded object-cover hover:ring-2 ring-amber-400" loading="lazy" />
             </button>
           </div>
-          <button v-if="strip.words.length > STRIP_SHOWN" type="button" class="self-start text-[11px] text-gray-400 hover:text-gray-200"
+          <button v-if="stripHidden > 0 || stripAll" type="button" class="self-start text-[11px] text-gray-400 hover:text-gray-200"
             @click="stripAll = !stripAll">
-            {{ stripAll ? t('lora.diag.showLess') : t('lora.diag.showAll', { n: strip.words.length }) }}
+            {{ stripAll ? t('lora.diag.showLess') : t('lora.diag.showAll', { n: stripHidden }) }}
           </button>
+          <div v-if="strip.pictures?.length" class="flex flex-col gap-1 mt-1">
+            <span class="text-[11px] text-gray-400">{{ t('lora.diag.ownTitle') }}</span>
+            <span class="text-[11px] text-gray-500 leading-snug">{{ t('lora.diag.ownHelp') }}</span>
+            <button v-for="pic in strip.pictures" :key="pic.sha256" type="button" @click="emit('focus', pic.sha256)"
+              :title="t('lora.diag.toCaption')"
+              class="flex items-center gap-2 p-1 rounded-lg text-left bg-gray-900/40 border border-gray-800 hover:border-amber-500/50">
+              <img :src="`/api/thumbnails/${pic.sha256}.webp`" class="w-8 h-8 rounded object-cover shrink-0" loading="lazy" />
+              <span class="font-mono text-[11px] text-gray-300 truncate">{{ pic.words.join(', ') }}</span>
+              <span class="ml-auto shrink-0 text-[10px] text-gray-500">{{ t('lora.diag.ownN', { n: pic.words.length }) }}</span>
+            </button>
+          </div>
           <div v-if="oddTargets.length" class="flex flex-col gap-0.5 mt-1">
             <span class="text-[11px] text-gray-400">{{ t('lora.diag.targetCheck') }}</span>
             <span v-for="x in oddTargets" :key="x.target" class="text-[11px]">

@@ -2276,12 +2276,15 @@
         "light": "light/colour",
         "medium": "style/medium"
       },
-      "showAll": "Show all ({n} words)",
+      "showAll": "Show one-off words too ({n} more)",
       "showLess": "Show less",
       "targetCheck": "Learning targets",
       "targetNeverSaid": "never appears word for word in a description (a typo? the strip may still have removed paraphrases)",
       "targetLeft": "still in {n} captions",
-      "stripStale": "⚠ {n} hand-edited captions have not been rebuilt since the targets changed, and this count still includes their old wording. Press \"Rebuild hand-edited too\" to count them under the new targets (words you added by hand are lost)."
+      "stripStale": "⚠ {n} hand-edited captions have not been rebuilt since the targets changed, and this count still includes their old wording. Press \"Rebuild hand-edited too\" to count them under the new targets (words you added by hand are lost).",
+      "ownTitle": "Words only this picture lost",
+      "ownHelp": "Two or more words no other caption lost were taken out here. Too few for the trigger to learn, but the caption no longer says what the picture shows. Click to go to the caption and put them back.",
+      "ownN": "{n} words"
     },
     "redescribeAll": "Describe all again",
     "redescribeAllConfirm": "Hand edits go too. Describe all {n} again",

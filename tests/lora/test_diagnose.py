@@ -199,7 +199,8 @@ def test_stripped_counts_captions_and_marks_light_and_medium():
 
 def test_stripped_on_nothing():
     assert dg.stripped([], "zqx", ["x"]) == {
-        "total": 0, "words": [], "targets": [{"target": "x", "in_full": 0, "in_caption": 0}]}
+        "total": 0, "words": [], "targets": [{"target": "x", "in_full": 0, "in_caption": 0}],
+        "pictures": []}
 
 
 @pytest.mark.asyncio
@@ -229,3 +230,12 @@ def test_a_dimension_word_stays_one_word_and_is_a_medium():
     r = dg.stripped([("a", full, "zqx, " + cap)], "zqx", [])
     words = {w["word"]: w["kind"] for w in r["words"]}
     assert words.get("2.5d") == "medium" and "5d" not in words
+
+
+def test_a_picture_that_lost_its_own_words_is_listed():
+    rows = [(f"s{i}", "Anime art of a cat on a sofa.", "zqx, A cat on a sofa.") for i in range(3)]
+    rows.append(("odd", "Anime art of a cat under harsh light with dramatic shadows.",
+                 "zqx, A cat under light with shadows."))
+    r = dg.stripped(rows, "zqx", [])
+    # "anime" and "art" were lost everywhere: common ground, not this picture's.
+    assert r["pictures"] == [{"sha256": "odd", "words": ["dramatic", "harsh"]}]
