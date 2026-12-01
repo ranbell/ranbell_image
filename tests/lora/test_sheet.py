@@ -163,7 +163,11 @@ def test_seconds_per_picture_is_the_median():
     s = sh.new_sheet(_body())
     for r, t in zip(s["renders"].values(), (10, 30, 20)):
         r.update(status=sh.DONE, seconds=t)
-    assert sh.seconds_per_picture([s]) == 20
+    assert sh.summary(s)["sec_median"] == 20
+    assert sh.seconds_per_picture([sh.summary(s)]) == 20
+    # The newest sheets only: an old slow card does not steer the estimate.
+    fast = [{"sec_median": 5.0}] * sh.ESTIMATE_SHEETS
+    assert sh.seconds_per_picture(fast + [{"sec_median": 99.0}] * 50) == 5.0
 
 
 # ── Job ───────────────────────────────────────────────────────────────────────
@@ -764,3 +768,105 @@ def test_a_huge_stack_png_shrinks_its_cells():
     total = 6 * sum(cw * cw * s["ratio"] * len(s["keys"]) for s in secs)
     assert cw < sheet_grid.CELL_W and total <= sheet_grid.MAX_PIXELS
     assert sheet_grid._cell_width(6, secs[:1]) == sheet_grid.CELL_W
+
+
+# ── What one sheet may ask of the shared card ────────────────────────────────
+
+@pytest.mark.parametrize("kw, says", [
+    ({"width": 8192, "height": 8192}, "256 to 4096"),
+    ({"width": 4096, "height": 4096}, "4 MP"),
+    ({"width": 64, "height": 1024}, "256 to 4096"),
+    ({"steps": 10000}, "steps"),
+    ({"steps": 0}, "steps"),
+    ({"cfg": 99}, "cfg"),
+    ({"width": "big"}, "not a number"),
+    ({"prompt": "x" * 4001}, "longer than"),
+])
+def test_a_sheet_the_card_cannot_take_is_refused(kw, says):
+    with pytest.raises(sh.SheetError, match=says):
+        sh.new_sheet(_body(**kw))
+
+
+def test_sizes_are_snapped_to_16_and_defaults_fill_in():
+    s = sh.new_sheet(_body(width=1100, height="1430", steps="", cfg=None))
+    assert (s["width"], s["height"]) == (1088, 1424)
+    assert s["steps"] == 8 and s["cfg"] == 1.0  # Krea 2 Turbo defaults
+    assert len(sh.new_sheet(_body(name="n" * 300))["name"]) == sh.MAX_NAME
+
+
+def test_preview_is_not_sent_again_for_the_frame_already_shown(monkeypatch):
+    from app.lora import sheet_api
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    frame = {"key": "k1", "seq": 7, "step": 3, "steps": 8, "jpeg": b"\xff\xd8jpeg"}
+    monkeypatch.setattr(sheet_api.sh, "latest_preview", lambda sheet_id: frame)
+    app = FastAPI()
+    app.include_router(sheet_api.router)
+    client = TestClient(app)
+
+    r = client.get("/api/lora/sheets/s1/preview")
+    assert r.status_code == 200 and r.content == frame["jpeg"]
+    r = client.get("/api/lora/sheets/s1/preview?after=7")
+    assert r.status_code == 204 and r.headers["X-Step"] == "3" and r.headers["X-Sheet-Key"] == "k1"
+    assert client.get("/api/lora/sheets/s1/preview?after=6").status_code == 200
+
+
+class _FakeQc:
+    """Enough of the Qdrant client for the sheet store: payload selection too."""
+
+    def __init__(self):
+        self.points: dict[str, dict] = {}
+        self.full_reads = 0
+
+    async def upsert(self, collection_name, points):
+        for p in points:
+            self.points[str(p.id)] = dict(p.payload)
+
+    async def retrieve(self, collection_name, ids, with_payload=True):
+        from types import SimpleNamespace
+        self.full_reads += len(ids)
+        return [SimpleNamespace(id=i, payload=dict(self.points[str(i)])) for i in ids if str(i) in self.points]
+
+    async def scroll(self, collection_name, limit, offset=None, with_payload=True):
+        from types import SimpleNamespace
+        keys = sorted(self.points)
+        start = int(offset or 0)
+        page = keys[start:start + limit]
+        def pick(pl):
+            if with_payload is True:
+                self.full_reads += 1
+                return dict(pl)
+            return {k: pl[k] for k in with_payload if k in pl}
+        pts = [SimpleNamespace(id=k, payload=pick(self.points[k])) for k in page]
+        nxt = start + limit if start + limit < len(keys) else None
+        return pts, nxt
+
+    async def set_payload(self, collection_name, payload, points):
+        for i in points:
+            self.points[str(i)].update(payload)
+
+
+@pytest.mark.asyncio
+async def test_the_list_reads_summaries_only_and_fills_in_old_sheets():
+    from types import SimpleNamespace
+
+    db = SimpleNamespace(_qc=_FakeQc())
+    sheets = [sh.new_sheet(_body(name=f"s{i}")) for i in range(300)]
+    for s in sheets[:299]:
+        await sh.save(db, s)
+    # One saved before summaries existed: the whole sheet, no summary.
+    old = sheets[299]
+    db._qc.points[old["id"]] = dict(old)
+
+    out = await sh.list_summaries(db)
+    assert len(out) == 300 and {r["name"] for r in out} == {f"s{i}" for i in range(300)}
+    assert db._qc.full_reads == 1  # only the old sheet was read whole
+    assert "summary" in db._qc.points[old["id"]]
+    assert db._qc.points[old["id"]]["updated_at"] == old["updated_at"]
+
+    db._qc.full_reads = 0
+    await sh.list_summaries(db)
+    assert db._qc.full_reads == 0
+    # Loading a sheet never hands back the stored summary as part of it.
+    assert "summary" not in await sh.load(db, sheets[0]["id"])

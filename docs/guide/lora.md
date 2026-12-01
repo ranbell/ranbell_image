@@ -191,7 +191,11 @@ ranbell's **📊 LoRA comparison sheet** draws them with one seed and one prompt
 - Cells are drawn through the job scheduler and fill in as they finish. Stopping keeps what is drawn; "Draw the rest" finishes it
 - "🎲 Duplicate with a new seed" makes the same sheet on another seed, so one lucky seed does not decide
 - "⬇ Save PNG" gives one labelled picture (no metadata; fine to post)
-- The list on the left can be searched and grouped by LoRA, by model or by date. Click a sheet's title to rename it
+- The list on the left can be searched and grouped by date, LoRA folder (epochs of one run together), LoRA or model.
+  Filter by period (today / 7 days / 30 days / all), model, LoRA folder, bucket and state (drawing / with errors).
+  The newest three groups start open and each shows 50 at a time ("Show more" for the rest). Filters and folding are remembered in the browser.
+  Click a sheet's title to rename it
+- Pictures are up to 4 MP (each side 256–4096 px) and 1–100 steps, so a sheet cannot take down the shared card
 - **Side by side**: tick two or more sheets in the list and press "⇅ Compare". They stack on shared strength columns, and
   each sheet's heading shows **only what differs** (model, seed, prompt…) — official Turbo against a merge, or one seed against another.
   This view saves as a PNG too

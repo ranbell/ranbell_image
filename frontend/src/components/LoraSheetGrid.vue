@@ -94,7 +94,9 @@ function pollPreview() {
   if (!alive || !s?.drawing) { clearLive(); return }
   previewTimer = setTimeout(async () => {
     try {
-      const resp = await fetch(`/api/lora/sheets/${s.id}/preview`, { cache: 'no-store' })
+      // The frame already shown is not sent again (204 with the step only).
+      const after = live.value.url ? live.value.seq : ''
+      const resp = await fetch(`/api/lora/sheets/${s.id}/preview?after=${encodeURIComponent(after)}`, { cache: 'no-store' })
       if (current.value?.id !== s.id) return
       const key = resp.headers.get('X-Sheet-Key') || ''
       const seq = resp.headers.get('X-Preview-Seq') || ''

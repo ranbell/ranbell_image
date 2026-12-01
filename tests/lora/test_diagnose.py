@@ -200,7 +200,7 @@ def test_stripped_counts_captions_and_marks_light_and_medium():
 def test_stripped_on_nothing():
     assert dg.stripped([], "zqx", ["x"]) == {
         "total": 0, "words": [], "targets": [{"target": "x", "in_full": 0, "in_caption": 0}],
-        "pictures": []}
+        "pictures": [], "too_long": 0}
 
 
 @pytest.mark.asyncio
@@ -258,3 +258,20 @@ def test_a_word_written_back_anywhere_is_no_longer_missing():
     full = "Soft light, soft shadows."
     cap = "Light, soft shadows."
     assert [full[a:b] for a, b in dg.removed_spans(full, cap)] == ["Soft"]
+
+
+def test_a_looping_caption_is_not_compared_and_the_same_pair_is_cached():
+    import time
+
+    loop = "the cat sat on the mat " * 1500  # 9000 words, a VLM caught in a loop
+    t = time.perf_counter()
+    assert dg.removed_spans(loop, "the dog " + loop[200:]) == []
+    assert time.perf_counter() - t < 0.5
+    r = dg.stripped([("a", loop, "zqx, " + loop[:100])], "zqx", [])
+    assert r["too_long"] == 1 and r["words"] == []
+
+    full, cap = "Anime art of a cat on a sofa.", "A cat on a sofa."
+    dg._removed_tokens.cache_clear()
+    dg.removed_spans(full, cap)
+    dg.removed_words(full, cap)
+    assert dg._removed_tokens.cache_info().hits == 1

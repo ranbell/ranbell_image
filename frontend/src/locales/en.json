@@ -2284,7 +2284,8 @@
       "stripStale": "⚠ {n} hand-edited captions have not been rebuilt since the targets changed, and this count still includes their old wording. Press \"Rebuild hand-edited too\" to count them under the new targets (words you added by hand are lost).",
       "ownTitle": "Words only this picture lost",
       "ownHelp": "Two or more words no other caption lost were taken out here. Too few for the trigger to learn, but the caption no longer says what the picture shows. Click to go to the caption and put them back.",
-      "ownN": "{n} words"
+      "ownN": "{n} words",
+      "stripTooLong": "{n} not compared: the description or caption is too long (the VLM may have looped — describe it again)"
     },
     "redescribeAll": "Describe all again",
     "redescribeAllConfirm": "Hand edits go too. Describe all {n} again",
@@ -2369,9 +2370,10 @@
     "stackOpen": "Open \"{name}\"",
     "search": "Search name, LoRA, model, prompt",
     "groupBy": {
+      "day": "Day",
+      "folder": "Folder",
       "lora": "LoRA",
-      "model": "Model",
-      "day": "Date"
+      "model": "Model"
     },
     "selected": "{n} selected",
     "stackCompare": "Compare ({n})",
@@ -2394,6 +2396,31 @@
     "badSeed": "The seed is a whole number from 0 to 2^64-1",
     "draftRowsGone": "{n} LoRA(s) from the draft are no longer in ComfyUI and were left out",
     "stackTooMany": "Up to {n} sheets can be compared at once",
-    "stopped": "Drawing stopped ({n} drawn — 'Draw the rest' picks it up)"
+    "stopped": "Drawing stopped ({n} drawn — 'Draw the rest' picks it up)",
+    "badSteps": "Steps must be 1 to {n}",
+    "badCfg": "cfg must be 0 to {n}",
+    "promptTooLong": "The prompt is too long (up to {n} characters)",
+    "listFilter": {
+      "period": "Period",
+      "periods": {
+        "today": "Today",
+        "7": "7 days",
+        "30": "30 days",
+        "all": "All time"
+      },
+      "state": "State",
+      "anyState": "Any state",
+      "drawing": "Drawing",
+      "errors": "With errors",
+      "model": "Model",
+      "anyModel": "All models",
+      "folder": "LoRA folder",
+      "anyFolder": "All LoRA folders",
+      "bucket": "Bucket",
+      "anyBucket": "All buckets",
+      "count": "{n} of {total}",
+      "clear": "Clear filters",
+      "more": "Show more ({n} left)"
+    }
   }
 }

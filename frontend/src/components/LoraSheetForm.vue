@@ -45,12 +45,15 @@ function seedOk(s) {
 }
 
 // Size = aspect ratio × megapixels (1 MP = 1024×1024, as ComfyUI counts it),
-// each side snapped to 16 and kept inside what the backend accepts.
+// each side snapped to 16 and kept inside what the backend accepts
+// (sheet.py: sides 256–4096, at most 4 MP, steps 1–100, cfg 0–30).
 const MP = 1024 * 1024
+const MAX_MP = 4
 function sizeFor(aw, ah, mp) {
   const r = aw > 0 && ah > 0 ? aw / ah : 1
-  const area = Math.max(0.05, Number(mp) || 1) * MP
-  const snap = v => Math.min(4096, Math.max(64, Math.round(v / 16) * 16))
+  const area = Math.min(MAX_MP, Math.max(0.0625, Number(mp) || 1)) * MP
+  // Floor, not round: rounding both sides up can pass the 4 MP the backend allows.
+  const snap = v => Math.min(4096, Math.max(256, Math.floor(v / 16) * 16))
   return { width: snap(Math.sqrt(area * r)), height: snap(Math.sqrt(area / r)) }
 }
 // A rendered picture's sides are snapped to 16 or 32, so a 9:16 picture is
@@ -85,7 +88,7 @@ const strengths = computed(() => {
   }
   return out
 })
-const LIMITS = { renders: 160, strengths: 10, min: -2, max: 3 }
+const LIMITS = { renders: 160, strengths: 10, min: -2, max: 3, steps: 100, cfg: 30, prompt: 4000 }
 
 const loraGroups = computed(() => {
   const q = loraFilter.value.trim().toLowerCase()
@@ -124,6 +127,11 @@ const problems = computed(() => {
   if (strengths.value.length > LIMITS.strengths) out.push(t('loraSheet.tooManyStrengths', { n: LIMITS.strengths }))
   if (pictureCount.value > LIMITS.renders) out.push(t('loraSheet.tooManyPictures', { n: LIMITS.renders }))
   if (!seedOk(form.value.seed)) out.push(t('loraSheet.badSeed'))
+  const steps = Number(form.value.steps)
+  if (!Number.isInteger(steps) || steps < 1 || steps > LIMITS.steps) out.push(t('loraSheet.badSteps', { n: LIMITS.steps }))
+  const cfg = Number(form.value.cfg)
+  if (!Number.isFinite(cfg) || cfg < 0 || cfg > LIMITS.cfg) out.push(t('loraSheet.badCfg', { n: LIMITS.cfg }))
+  if ((form.value.prompt || '').length > LIMITS.prompt) out.push(t('loraSheet.promptTooLong', { n: LIMITS.prompt }))
   return out
 })
 const estimate = computed(() => {
@@ -379,7 +387,7 @@ defineExpose({ startNew })
           class="w-16 px-2 py-1 rounded-lg bg-gray-900 border border-gray-700 text-xs" />
         <button type="button" class="px-1.5 rounded-lg bg-gray-800 hover:bg-gray-700" :title="t('loraSheet.swapAspect')"
           @click="swapAspect">⇄</button>
-        <input v-model.number="form.megapixels" type="number" min="0.25" max="16" step="0.25" :title="t('loraSheet.megapixels')"
+        <input v-model.number="form.megapixels" type="number" min="0.25" max="4" step="0.25" :title="t('loraSheet.megapixels')"
           class="w-16 px-2 py-1 rounded-lg bg-gray-900 border border-gray-700 text-xs" />
         <span class="text-gray-500">MP</span>
         <span class="font-mono text-gray-300">→ {{ size.width }}×{{ size.height }}</span>
@@ -399,10 +407,10 @@ defineExpose({ startNew })
   <div class="flex flex-wrap items-end gap-3 text-[11px] text-gray-400">
     <span class="self-center text-gray-300">{{ t('loraSheet.sampling') }}</span>
     <label class="flex flex-col gap-1">steps
-      <input v-model.number="form.steps" type="number" min="1" :class="offDefault('steps')"
+      <input v-model.number="form.steps" type="number" min="1" max="100" :class="offDefault('steps')"
         class="w-16 px-2 py-1 rounded-lg bg-gray-900 border text-xs" /></label>
     <label class="flex flex-col gap-1">cfg
-      <input v-model.number="form.cfg" type="number" step="0.1" :class="offDefault('cfg')"
+      <input v-model.number="form.cfg" type="number" min="0" max="30" step="0.1" :class="offDefault('cfg')"
         class="w-16 px-2 py-1 rounded-lg bg-gray-900 border text-xs" /></label>
     <label class="flex flex-col gap-1">sampler
       <select v-model="form.sampler" :class="offDefault('sampler')" class="px-2 py-1 rounded-lg bg-gray-900 border text-xs text-gray-200">

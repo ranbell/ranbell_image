@@ -46,6 +46,15 @@ MAX_RENDERS = 160
 SUBDIR = "lora_sheet"
 #: KSampler's seed range in ComfyUI.
 MAX_SEED = (1 << 64) - 1
+#: What one picture may cost the shared card. The latent is what fills VRAM
+#: (CLAUDE.md), so the area is capped, not just the sides; steps bound how long
+#: one sheet holds the GENERATION lane.
+MIN_SIDE, MAX_SIDE = 256, 4096
+MAX_AREA = 4 * 1024 * 1024  # 4 MP, e.g. 2048×2048 or 1536×2720
+MAX_STEPS = 100
+MAX_CFG = 30.0
+MAX_PROMPT = 4000
+MAX_NAME = 120
 
 
 class SheetError(ValueError):
@@ -186,8 +195,36 @@ def rename(sheet: dict, name: str) -> dict:
     name = str(name or "").strip()
     if not name:
         raise SheetError("the name is empty")
-    sheet["name"] = name[:120]
+    sheet["name"] = name[:MAX_NAME]
     return sheet
+
+
+def _number(body: dict, key: str, default: Any, kind: type) -> Any:
+    value = body.get(key)
+    if value in (None, ""):
+        value = default
+    try:
+        return kind(value)
+    except (TypeError, ValueError):
+        raise SheetError(f"{key} is not a number: {value!r}") from None
+
+
+def _clean_sampling(body: dict, d: dict) -> dict:
+    """Size, steps and cfg inside what the shared card can take. Raises SheetError."""
+    width = _number(body, "width", d.get("width", 1024), int)
+    height = _number(body, "height", d.get("height", 1024), int)
+    steps = _number(body, "steps", d.get("steps", 8), int)
+    cfg = _number(body, "cfg", d.get("cfg", 1.0), float)
+    if not (MIN_SIDE <= width <= MAX_SIDE and MIN_SIDE <= height <= MAX_SIDE):
+        raise SheetError(f"each side must be {MIN_SIDE} to {MAX_SIDE} pixels")
+    if width * height > MAX_AREA:
+        raise SheetError(f"{width}×{height} is larger than {MAX_AREA // (1024 * 1024)} MP")
+    if not 1 <= steps <= MAX_STEPS:
+        raise SheetError(f"steps must be 1 to {MAX_STEPS}")
+    if not 0.0 <= cfg <= MAX_CFG:
+        raise SheetError(f"cfg must be 0 to {MAX_CFG:g}")
+    # ComfyUI's latent is in steps of 8; 16 keeps every model family happy.
+    return {"width": width // 16 * 16, "height": height // 16 * 16, "steps": steps, "cfg": cfg}
 
 
 def new_sheet(body: dict[str, Any]) -> dict:
@@ -212,18 +249,20 @@ def new_sheet(body: dict[str, Any]) -> dict:
     if not 0 <= seed <= MAX_SEED:
         raise SheetError("the seed must be between 0 and 2^64-1")
     models = body.get("models") or {}
+    sampling = _clean_sampling(body, d)
+    prompt = str(body.get("prompt") or "").strip()
+    if len(prompt) > MAX_PROMPT:
+        raise SheetError(f"the prompt is longer than {MAX_PROMPT} characters")
     now = time.time()
     sheet = {
         "id": str(uuid.uuid4()),
-        "name": str(body.get("name") or "").strip() or _default_name(rows, str(models.get("unet") or "")),
+        "name": (str(body.get("name") or "").strip()
+                 or _default_name(rows, str(models.get("unet") or "")))[:MAX_NAME],
         "target_model": target.id,
         "models": {k: str(models.get(k) or "").strip() for k in ("unet", "clip", "vae")},
-        "prompt": str(body.get("prompt") or "").strip(),
+        "prompt": prompt,
         "seed": seed,
-        "width": int(body.get("width") or d.get("width", 1024)),
-        "height": int(body.get("height") or d.get("height", 1024)),
-        "steps": int(body.get("steps") or d.get("steps", 8)),
-        "cfg": float(body.get("cfg") if body.get("cfg") not in (None, "") else d.get("cfg", 1.0)),
+        **sampling,
         "sampler": str(body.get("sampler") or d.get("sampler", "euler")),
         "scheduler": str(body.get("scheduler") or d.get("scheduler", "simple")),
         "rows": rows,
@@ -298,18 +337,35 @@ def summary(sheet: dict) -> dict:
         "loras": sorted({file_stem(r["lora"]) for r in sheet["rows"]}),
         "prompt": (sheet.get("prompt") or "")[:80],
         "strengths": sheet["strengths"],
+        # Folders of the LoRA files: epochs of one run sit in one folder.
+        "lora_dirs": sorted({(r["lora"] or "").rsplit("/", 1)[0] if "/" in (r["lora"] or "") else ""
+                             for r in sheet["rows"]}),
+        # For the time estimate, so it needs no full sheet either.
+        "sec_median": _median_seconds(sheet),
+        "v": SUMMARY_VERSION,
     }
 
 
-def seconds_per_picture(sheets: list[dict]) -> float | None:
-    """Median time one picture took on recent sheets — for the estimate."""
-    times = sorted(
-        r["seconds"] for s in sheets for r in s.get("renders", {}).values()
-        if r.get("status") == DONE and r.get("seconds")
-    )[-200:]
-    if not times:
-        return None
-    return round(times[len(times) // 2], 1)
+#: Bumped when the summary gains a field: older stored summaries are redone.
+SUMMARY_VERSION = 2
+
+
+def _median_seconds(sheet: dict) -> float | None:
+    times = sorted(r["seconds"] for r in sheet.get("renders", {}).values()
+                   if r.get("status") == DONE and r.get("seconds"))
+    return round(times[len(times) // 2], 1) if times else None
+
+
+#: Sheets the time estimate looks at, newest first.
+ESTIMATE_SHEETS = 30
+
+
+def seconds_per_picture(summaries: list[dict]) -> float | None:
+    """Median time one picture took on the newest sheets — for the estimate.
+    Reads summaries (newest first), so it never loads every sheet whole."""
+    medians = sorted(m for s in summaries[:ESTIMATE_SHEETS]
+                     if (m := s.get("sec_median")) is not None)
+    return medians[len(medians) // 2] if medians else None
 
 
 # ── Store ─────────────────────────────────────────────────────────────────────
@@ -331,16 +387,60 @@ async def load(db, sheet_id: str) -> dict | None:
     points = await db._qc.retrieve(
         collection_name=LORA_SHEETS_COLLECTION, ids=[sheet_id], with_payload=True,
     )
-    return dict(points[0].payload or {}) if points else None
+    return _sheet(points[0].payload) if points else None
+
+
+def _sheet(payload: dict | None) -> dict:
+    """A stored sheet without its stored summary (which is derived, and saved
+    fresh every time)."""
+    sheet = dict(payload or {})
+    sheet.pop("summary", None)
+    return sheet
 
 
 async def save(db, sheet: dict) -> dict:
+    """Saved with its list summary beside it, so the list reads summaries
+    only — a thousand sheets of 160 renders each is tens of MB otherwise."""
     sheet["updated_at"] = time.time()
     await db._qc.upsert(
         collection_name=LORA_SHEETS_COLLECTION,
-        points=[qm.PointStruct(id=sheet["id"], vector={}, payload=sheet)],
+        points=[qm.PointStruct(id=sheet["id"], vector={}, payload=sheet | {"summary": summary(sheet)})],
     )
     return sheet
+
+
+async def list_summaries(db) -> list[dict]:
+    """Every sheet's list summary, newest first. A sheet saved before
+    summaries were stored gets one now (written beside it, nothing else
+    changes — not even updated_at)."""
+    rows: list[dict] = []
+    missing: list[str] = []
+    offset = None
+    while True:
+        points, offset = await db._qc.scroll(
+            collection_name=LORA_SHEETS_COLLECTION, limit=256, offset=offset,
+            with_payload=["summary"],
+        )
+        for p in points:
+            got = (p.payload or {}).get("summary")
+            if got and got.get("v") == SUMMARY_VERSION:
+                rows.append(got)
+            else:
+                missing.append(str(p.id))
+        if offset is None or not points:
+            break
+    for i in range(0, len(missing), 64):
+        points = await db._qc.retrieve(
+            collection_name=LORA_SHEETS_COLLECTION, ids=missing[i:i + 64], with_payload=True,
+        )
+        for p in points:
+            got = summary(_sheet(p.payload))
+            await db._qc.set_payload(
+                collection_name=LORA_SHEETS_COLLECTION, payload={"summary": got}, points=[p.id],
+            )
+            rows.append(got)
+    rows.sort(key=lambda s: s.get("created_at") or 0.0, reverse=True)
+    return rows
 
 
 async def list_all(db) -> list[dict]:
@@ -350,7 +450,7 @@ async def list_all(db) -> list[dict]:
         points, offset = await db._qc.scroll(
             collection_name=LORA_SHEETS_COLLECTION, limit=128, offset=offset, with_payload=True,
         )
-        rows.extend(dict(p.payload or {}) for p in points)
+        rows.extend(_sheet(p.payload) for p in points)
         if offset is None or not points:
             break
     rows.sort(key=lambda s: s.get("created_at") or 0.0, reverse=True)

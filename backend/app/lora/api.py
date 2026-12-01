@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -18,20 +18,28 @@ from . import targets as target_models
 router = APIRouter(prefix="/api/lora", tags=["lora"])
 
 
+#: Input bounds. Far beyond any real use; they keep one request from filling
+#: the store or the caption comparison (diagnose.DIFF_MAX_TOKENS) with junk.
+_Name = Annotated[str, Field(max_length=200)]
+_Word = Annotated[str, Field(max_length=200)]
+_Words = Annotated[list[_Word], Field(max_length=64)]
+MAX_CAPTION_CHARS = 8000  # as captioner._MAX_CAPTION_CHARS
+
+
 class BucketCreate(BaseModel):
-    name: str
-    trigger: str = ""
-    targets: list[str] = Field(default_factory=list)
+    name: _Name
+    trigger: _Word = ""
+    targets: _Words = Field(default_factory=list)
     target_model: str = "krea2"
     sha256s: list[str] = Field(default_factory=list)
 
 
 class BucketPatch(BaseModel):
-    name: str | None = None
-    trigger: str | None = None
-    targets: list[str] | None = None
+    name: _Name | None = None
+    trigger: _Word | None = None
+    targets: _Words | None = None
     target_model: str | None = None
-    absorb_ok: list[str] | None = None
+    absorb_ok: Annotated[list[_Word], Field(max_length=500)] | None = None
 
 
 class ImagesBody(BaseModel):
@@ -39,7 +47,7 @@ class ImagesBody(BaseModel):
 
 
 class CaptionBody(BaseModel):
-    caption: str
+    caption: Annotated[str, Field(max_length=MAX_CAPTION_CHARS)]
 
 
 class RecaptionBody(BaseModel):
@@ -57,10 +65,12 @@ def _view(bucket: dict) -> dict:
     return bk.summary(bucket) | {
         # Where the caption dropped words of the full description, so a hand
         # fix knows what to write back. Read fresh: the caption may be a hand
-        # edit, and putting a word back makes its mark go away.
+        # edit, and putting a word back makes its mark go away. Finished rows
+        # only — mid-caption the description and caption belong to two runs.
         "items": [it | {"removed": diagnose.removed_spans(
             it.get("full_caption") or "", diagnose.without_trigger(it.get("caption") or "", trigger),
-        ) if it.get("full_caption") and it.get("caption") else []} for it in bucket["items"]],
+        ) if it.get("status") == bk.DONE and it.get("full_caption") and it.get("caption") else []}
+            for it in bucket["items"]],
         "absorb_ok": bucket.get("absorb_ok") or [],
         "captioning": captioner.is_captioning(bucket["id"]),
         "blockers": bk.export_blockers(bucket),
@@ -290,16 +300,30 @@ async def export_bucket(bucket_id: str, request: Request):
     return {"job_id": job_id, "path": str(export_dir / bucket["slug"])}
 
 
+#: Buckets whose zip is being built. One at a time per bucket: each build
+#: re-encodes every picture into a temp file, and a few impatient clicks
+#: would fill the temp folder with copies of the same set.
+_zipping: set[str] = set()
+
+
 @router.get("/buckets/{bucket_id}/export.zip")
 async def export_zip(bucket_id: str, request: Request):
     bucket = await _load(request, bucket_id)
+    if bucket_id in _zipping:
+        raise HTTPException(409, "a zip of this bucket is already being made")
+    _zipping.add(bucket_id)
     try:
-        entries = await export.plan(_db(request), bucket)
-    except export.ExportError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    path = await asyncio.get_running_loop().run_in_executor(
-        None, export.write_zip, entries, bucket["slug"],
-    )
+        # A download cut off mid-way never runs the unlink below; sweep those.
+        await asyncio.to_thread(export.sweep_old_zips)
+        try:
+            entries = await export.plan(_db(request), bucket)
+        except export.ExportError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        path = await asyncio.get_running_loop().run_in_executor(
+            None, export.write_zip, entries, bucket["slug"],
+        )
+    finally:
+        _zipping.discard(bucket_id)
     return FileResponse(
         path, media_type="application/zip", filename=f"{bucket['slug']}.zip",
         background=BackgroundTask(os.unlink, path),

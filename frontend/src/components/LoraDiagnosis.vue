@@ -38,7 +38,7 @@ const cov = computed(() => data.value?.coverage || {})
 const LIGHT_SHARE = 0.2
 const STRIP_SHOWN = 12
 const stripAll = ref(false)
-const strip = computed(() => data.value?.stripped || { total: 0, words: [], targets: [], stale: 0, pictures: [] })
+const strip = computed(() => data.value?.stripped || { total: 0, words: [], targets: [], stale: 0, pictures: [], too_long: 0 })
 // A word lost from one caption is no common ground for the trigger to learn;
 // those wait behind "show all" so the shared ones are not buried.
 const stripShared = computed(() => strip.value.words.filter(w => w.count > 1))
@@ -160,6 +160,7 @@ function setAbsorb(tag, on) {
         <section v-if="strip.total" class="flex flex-col gap-1.5">
           <h4 class="font-semibold text-gray-300">{{ t('lora.diag.stripTitle') }}</h4>
           <p class="text-[11px] text-gray-500 leading-snug">{{ t('lora.diag.stripHelp') }}</p>
+          <p v-if="strip.too_long" class="text-[11px] text-gray-400">{{ t('lora.diag.stripTooLong', { n: strip.too_long }) }}</p>
           <p v-if="strip.stale" class="px-2 py-1 rounded-lg bg-sky-950/50 border border-sky-800/60 text-sky-200 leading-snug">
             {{ t('lora.diag.stripStale', { n: strip.stale }) }}
           </p>

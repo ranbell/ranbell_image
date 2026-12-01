@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from pydantic import BaseModel, Field
 from . import sheet as sh
 from . import sheet_grid
 from . import targets as target_models
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/lora", tags=["lora"])
 
@@ -30,7 +33,7 @@ class SheetCreate(BaseModel):
     name: str = ""
     target_model: str = target_models.DEFAULT_TARGET
     models: dict[str, str] = Field(default_factory=dict)
-    prompt: str
+    prompt: str = Field(max_length=sh.MAX_PROMPT)
     seed: int | str | None = None  # text keeps seeds above 2^53 exact
     width: int | None = None
     height: int | None = None
@@ -93,15 +96,18 @@ async def sheet_options(request: Request):
         out |= await comfy.sampler_choices()
         out["comfy"] = True
     except Exception as exc:
+        # The exception names ComfyUI's internal host and port; the page may be
+        # opened through the outside proxy, so it gets the kind only.
+        logger.warning("[lora_sheet] ComfyUI model lists unavailable: %s", exc)
         out["comfy"] = False
-        out["comfy_error"] = str(exc) or exc.__class__.__name__
+        out["comfy_error"] = exc.__class__.__name__
     out["targets"] = [
         {"id": t.id, "label": t.label, "defaults": t.sheet_defaults}
         for t in target_models.available() if t.build_graph is not None
     ]
     out["default_target"] = target_models.DEFAULT_TARGET
     out["default_strengths"] = sh.DEFAULT_STRENGTHS
-    out["seconds_per_picture"] = sh.seconds_per_picture(await sh.list_all(_db(request)))
+    out["seconds_per_picture"] = sh.seconds_per_picture(await sh.list_summaries(_db(request)))
     return out
 
 
@@ -312,8 +318,8 @@ async def sheet_prefill(sha256: str, request: Request, target: str = ""):
 
 @router.get("/sheets")
 async def list_sheets(request: Request):
-    return {"sheets": [sh.summary(s) | {"drawing": sh.is_drawing(s["id"])}
-                       for s in await sh.list_all(_db(request))]}
+    return {"sheets": [s | {"drawing": sh.is_drawing(s["id"])}
+                       for s in await sh.list_summaries(_db(request))]}
 
 
 @router.post("/sheets")
@@ -400,16 +406,18 @@ async def duplicate_sheet(sheet_id: str, body: DuplicateBody, request: Request):
 
 
 @router.get("/sheets/{sheet_id}/preview")
-async def sheet_preview(sheet_id: str):
+async def sheet_preview(sheet_id: str, after: str = ""):
     """The newest in-flight frame of the picture being drawn (a JPEG), with the
-    cell it belongs to in ``X-Sheet-Key``; 204 when nothing is in flight."""
+    cell it belongs to in ``X-Sheet-Key``; 204 when nothing is in flight, or
+    when the frame is still the one numbered ``after`` (the screen asks every
+    600 ms; the headers still carry the step, without the picture again)."""
     p = sh.latest_preview(sheet_id)
     headers = {"Cache-Control": "no-store"}
     if not p:
         return Response(status_code=204, headers=headers)
     headers |= {"X-Sheet-Key": p["key"], "X-Preview-Seq": str(p["seq"]),
                 "X-Step": str(p.get("step", 0)), "X-Steps": str(p.get("steps", 0))}
-    if not p["jpeg"]:
+    if not p["jpeg"] or (after and after == str(p["seq"])):
         return Response(status_code=204, headers=headers)
     return Response(p["jpeg"], media_type="image/jpeg", headers=headers)
 

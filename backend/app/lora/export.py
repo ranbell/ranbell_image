@@ -239,6 +239,26 @@ def write_folder(entries: list[Entry], export_dir: Path, slug: str,
     return final
 
 
+#: A temp zip older than this was left by a download that never finished.
+ZIP_MAX_AGE = 3600.0
+
+
+def sweep_old_zips(max_age: float = ZIP_MAX_AGE, folder: str | None = None) -> int:
+    """Delete temp zips (``lora-*.zip``) older than ``max_age`` seconds. Blocking."""
+    import time
+
+    n = 0
+    cutoff = time.time() - max_age
+    for p in Path(folder or tempfile.gettempdir()).glob("lora-*.zip"):
+        try:
+            if p.stat().st_mtime < cutoff:
+                p.unlink()
+                n += 1
+        except OSError:
+            pass
+    return n
+
+
 def write_zip(entries: list[Entry], slug: str) -> Path:
     """The same folder as a zip in a temp file (stored: PNGs are compressed already)."""
     fd, name = tempfile.mkstemp(prefix=f"lora-{slug}-", suffix=".zip")

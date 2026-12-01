@@ -31,6 +31,7 @@ classic burn-ins. Only tags that say nothing about how a picture looks
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import re
 from collections import Counter
@@ -242,6 +243,10 @@ figure figures subject subjects child children kid kids female male outfit
 
 #: Rows returned, most frequent first.
 STRIP_TOP = 40
+#: Longer than this (either side) is not compared. SequenceMatcher slows to
+#: seconds on long repetitive text — a VLM caught in a loop — and the bucket
+#: view compares every caption on every poll. A caption is ~100–300 words.
+DIFF_MAX_TOKENS = 1500
 #: A picture that lost this many words no other caption lost is listed: one
 #: picture's lighting sentence taken apart ("harsh", "dramatic", "sharp") is
 #: hidden among dozens of one-off words, and it is fixed in that one caption.
@@ -282,11 +287,20 @@ def removed_spans(full: str, caption: str) -> list[list[int]]:
     return [[a, b] for run in _removed_tokens(full, caption) for _, a, b in run]
 
 
-def _removed_tokens(full: str, caption: str) -> list[list[tuple[str, int, int]]]:
+def too_long(full: str, caption: str) -> bool:
+    return len(_tokens(full)) > DIFF_MAX_TOKENS or len(_tokens(caption)) > DIFF_MAX_TOKENS
+
+
+@functools.lru_cache(maxsize=4096)
+def _removed_tokens(full: str, caption: str) -> tuple[tuple[tuple[str, int, int], ...], ...]:
+    """Cached: the bucket view asks for the same pairs on every poll, and the
+    answer depends on the two strings only. Tuples, so no caller can change it."""
     from difflib import SequenceMatcher
 
     src_t = _tokens(full)
     src, dst = [w for w, _, _ in src_t], _words(caption)
+    if len(src) > DIFF_MAX_TOKENS or len(dst) > DIFF_MAX_TOKENS:
+        return ()
     runs: list[list[tuple[str, int, int]]] = []
     for op, a0, a1, b0, b1 in SequenceMatcher(None, src, dst, autojunk=False).get_opcodes():
         if op not in ("delete", "replace"):
@@ -304,7 +318,7 @@ def _removed_tokens(full: str, caption: str) -> list[list[tuple[str, int, int]]]
     # once in the caption is still one "soft" missing.
     missing = Counter(_stem(w) for w in src)
     missing.subtract(Counter(_stem(w) for w in dst))
-    out: list[list[tuple[str, int, int]]] = []
+    out: list[tuple[tuple[str, int, int], ...]] = []
     for run in runs:
         left = []
         for t in run:
@@ -313,8 +327,8 @@ def _removed_tokens(full: str, caption: str) -> list[list[tuple[str, int, int]]]
                 missing[stem] -= 1
                 left.append(t)
         if left:
-            out.append(left)
-    return out
+            out.append(tuple(left))
+    return tuple(out)
 
 
 def _kind(word: str) -> str:
@@ -338,7 +352,10 @@ def stripped(rows: list[tuple[str, str, str]], trigger: str, targets: list[str])
     phrases: dict[str, Counter[str]] = {}
     examples: dict[str, list[str]] = {}
     per_picture: dict[str, set[str]] = {}
+    long_ones = 0
     for sha, full, caption in rows:
+        if too_long(full, without_trigger(caption, trigger)):
+            long_ones += 1
         seen: set[str] = per_picture.setdefault(sha, set())
         for run in removed_words(full, without_trigger(caption, trigger)):
             for k, w in enumerate(run):
@@ -376,7 +393,8 @@ def stripped(rows: list[tuple[str, str, str]], trigger: str, targets: list[str])
         said = sum(1 for _, full, _ in rows if mentions(full, target))
         left = sum(1 for _, _, cap in rows if mentions(without_trigger(cap, trigger), target))
         per_target.append({"target": target, "in_full": said, "in_caption": left})
-    return {"total": n, "words": words, "targets": per_target, "pictures": pictures}
+    return {"total": n, "words": words, "targets": per_target, "pictures": pictures,
+            "too_long": long_ones}
 
 
 def _slot_value(slot: str, tag: str) -> str:
@@ -510,6 +528,9 @@ async def diagnose(db, bucket: dict) -> dict[str, Any]:
                   and (it.get("caption") or "").strip()]
 
     hashes, unreadable = await asyncio.to_thread(_hash_docs, docs)
+    # Off the event loop: it compares every caption (~120 ms for 44).
+    strip_reading = await asyncio.to_thread(
+        stripped, strip_rows, bucket.get("trigger") or "", bucket.get("targets") or [])
     return {
         "images": len(items),
         "coverage": {
@@ -522,8 +543,7 @@ async def diagnose(db, bucket: dict) -> dict[str, Any]:
         "burn_in": burn_in(rows, bucket.get("absorb_ok")),
         # Hand captions the last target change did not reach: the reading is
         # of the captions as they are, so these still show the old strip.
-        "stripped": stripped(strip_rows, bucket.get("trigger") or "", bucket.get("targets") or [])
-        | {"stale": sum(1 for it in items if it.get("stale"))},
+        "stripped": strip_reading | {"stale": sum(1 for it in items if it.get("stale"))},
         "skew": skew(tag_lists),
         "duplicates": near_duplicates(hashes),
         "thresholds": {

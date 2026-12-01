@@ -201,3 +201,17 @@ def test_16bit_and_transparent_colour_pictures_export_right(tmp_path):
     im.save(ptr, transparency=(0, 255, 0))
     with Image.open(io.BytesIO(export.clean_png(ptr))) as out:
         assert out.mode == "RGBA" and out.getpixel((0, 0))[3] == 0 and out.getpixel((1, 1))[3] == 255
+
+
+def test_old_temp_zips_are_swept_and_new_ones_kept(tmp_path):
+    import os
+    import time
+
+    old, new, other = tmp_path / "lora-a-1.zip", tmp_path / "lora-b-2.zip", tmp_path / "keep.zip"
+    for p in (old, new, other):
+        p.write_bytes(b"z")
+    past = time.time() - 2 * export.ZIP_MAX_AGE
+    os.utime(old, (past, past))
+    os.utime(other, (past, past))
+    assert export.sweep_old_zips(folder=str(tmp_path)) == 1
+    assert not old.exists() and new.exists() and other.exists()

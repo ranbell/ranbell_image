@@ -271,3 +271,39 @@ async def test_an_answer_cut_by_the_window_is_not_a_caption():
 
     with pytest.raises(captioner.CaptionError, match="cut off"):
         await captioner.describe(Cut(), b"img", model="m")
+
+
+@pytest.mark.asyncio
+async def test_both_steps_cap_what_the_model_may_write():
+    ollama = FakeLlm(vlm=lambda p: "a woman reading by a window in a cafe",
+                        text=lambda p: "a woman reading by a window")
+    await captioner.describe(ollama, b"img", model="m")
+    await captioner.strip(ollama, "a woman reading by a window in a cafe", ["cafe"], model="m")
+    assert [kw["options"]["num_predict"] for _, kw in ollama.calls] == [1024, 1024]
+
+
+@pytest.mark.asyncio
+async def test_a_looping_answer_is_an_error_not_a_caption():
+    ollama = FakeLlm(vlm=lambda p: "a cat on a mat " * 600)  # ~9000 characters
+    with pytest.raises(captioner.CaptionError, match="too long"):
+        await captioner.describe(ollama, b"img", model="m")
+
+
+def test_a_big_picture_is_sent_small_and_a_small_one_as_it_is(tmp_path):
+    import io
+
+    from PIL import Image
+
+    big = tmp_path / "big.png"
+    Image.new("RGB", (4000, 3000), (200, 120, 40)).save(big)
+    with Image.open(io.BytesIO(captioner._for_vlm(big))) as im:
+        assert im.size == (1536, 1152) and im.format == "JPEG"
+
+    small = tmp_path / "small.png"
+    Image.new("RGBA", (800, 600), (0, 0, 0, 0)).save(small)
+    assert captioner._for_vlm(small) == small.read_bytes()
+
+    tall = tmp_path / "tall.png"
+    Image.new("RGBA", (1000, 3000), (0, 0, 0, 128)).save(tall)
+    with Image.open(io.BytesIO(captioner._for_vlm(tall))) as im:
+        assert im.size == (512, 1536) and im.mode == "RGBA"  # alpha stays a PNG

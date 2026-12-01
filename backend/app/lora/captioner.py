@@ -8,6 +8,7 @@ added while it runs are picked up by the same job.
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import re
 from pathlib import Path
@@ -21,6 +22,13 @@ logger = logging.getLogger(__name__)
 
 #: An answer shorter than this did not describe a picture.
 _MIN_CAPTION_CHARS = 20
+#: A caption is a few hundred tokens. A model caught in a loop would
+#: otherwise write until its context is full — minutes of the card per
+#: picture — so both steps stop here, and a longer answer is an error the
+#: Showrunner can retry. No thinking is asked for, so nothing else needs the
+#: output budget (CLAUDE.md's num_predict note is about thinking).
+_GEN_OPTIONS = {"num_predict": 1024}
+_MAX_CAPTION_CHARS = 8000
 
 
 class CaptionError(RuntimeError):
@@ -94,7 +102,7 @@ async def _collect(stream, cancel: CancelToken | None) -> str:
         if event.get("type") == "token":
             out.append(event["text"])
         elif event.get("type") == "done" and event.get("reason") == "length":
-            raise CaptionError("the answer was cut off by the model's context window")
+            raise CaptionError("the answer was cut off at the length limit — the model may be looping")
     return "".join(out)
 
 
@@ -103,7 +111,8 @@ async def describe(ollama, image: bytes, *, model: str, target_model: str = "kre
                    cancel: CancelToken | None = None) -> str:
     prompt = describe_prompt(target_model=target_model, stored_prompt=stored_prompt, tags=tags)
     raw = await _collect(
-        ollama.generate_vlm_stream(prompt, [image], model=model, think=False, with_done=True),
+        ollama.generate_vlm_stream(prompt, [image], model=model, think=False, with_done=True,
+                                   options=dict(_GEN_OPTIONS)),
         cancel,
     )
     text = clean_answer(raw)
@@ -113,6 +122,7 @@ async def describe(ollama, image: bytes, *, model: str, target_model: str = "kre
             f"empty answer from {model} — it may not be able to read images"
             if not text else f"answer too short: {text!r}"
         )
+    _check_length(text)
     return text
 
 
@@ -122,13 +132,19 @@ async def strip(ollama, full_caption: str, targets: list[str], *, model: str,
         return full_caption
     raw = await _collect(
         ollama.generate_text_stream(strip_prompt(full_caption, targets), model=model, think=False,
-                                    with_done=True),
+                                    with_done=True, options=dict(_GEN_OPTIONS)),
         cancel,
     )
     text = clean_answer(raw)
     if len(text) < _MIN_CAPTION_CHARS:
         raise CaptionError(f"empty answer from {model} while removing the targets")
+    _check_length(text)
     return text
+
+
+def _check_length(text: str) -> None:
+    if len(text) > _MAX_CAPTION_CHARS:
+        raise CaptionError(f"answer too long ({len(text)} characters) — the model may be looping")
 
 
 # ── Job ───────────────────────────────────────────────────────────────────────
@@ -196,13 +212,48 @@ async def _check_reads_images(ollama, model: str) -> None:
         raise CaptionError(f"{model} cannot read images — choose a vision model for LoRA captions")
 
 
+#: Longest side sent to the VLM. Qwen-style VLMs spend image tokens in
+#: proportion to the pixels, so a 6000 px photo costs many times the VRAM and
+#: time of a training-sized one and describes it no better.
+VLM_MAX_SIDE = 1536
+
+
+def _for_vlm(path: Path) -> bytes:
+    """The picture as the VLM should see it: upright, at most VLM_MAX_SIDE.
+    A picture already small enough goes as it is. Blocking."""
+    from PIL import Image, ImageOps
+
+    from .export import _open
+
+    try:
+        im = _open(path)
+    except Exception:
+        # Not something Pillow reads: send it as it is, as before; the VLM
+        # says whether it can see it.
+        return path.read_bytes()
+    with im:
+        if max(im.size) <= VLM_MAX_SIDE and im.getexif().get(0x0112) in (None, 1):
+            return path.read_bytes()
+        im.draft("RGB", (VLM_MAX_SIDE, VLM_MAX_SIDE))  # JPEG: decode small
+        im = ImageOps.exif_transpose(im)
+        has_alpha = "A" in im.getbands() or "transparency" in im.info
+        im = im.convert("RGBA" if has_alpha else "RGB")
+        im.thumbnail((VLM_MAX_SIDE, VLM_MAX_SIDE), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        if has_alpha:
+            im.save(buf, format="PNG")
+        else:
+            im.save(buf, format="JPEG", quality=95)
+        return buf.getvalue()
+
+
 async def _read_image(doc: dict) -> bytes:
-    """The picture's bytes, from its path or any duplicate of it."""
+    """The picture to describe, from its path or any duplicate of it."""
     candidates = [doc.get("path") or ""] + [d.get("path") or "" for d in doc.get("dup_paths") or []]
     for p in candidates:
         path = Path(p)
         if p and path.is_file():
-            return await asyncio.get_running_loop().run_in_executor(None, path.read_bytes)
+            return await asyncio.get_running_loop().run_in_executor(None, _for_vlm, path)
     raise CaptionError("the picture file is missing")
 
 

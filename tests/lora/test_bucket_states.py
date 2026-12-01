@@ -274,3 +274,18 @@ def test_stop_cancels_the_caption_job_and_leaves_pictures_waiting(monkeypatch):
     assert bk.pending_count(b) == 2
     # Nothing to stop is not an error.
     assert client.post(f"/api/lora/buckets/{b['id']}/stop").json()["stopped"] is False
+
+
+def test_inputs_have_bounds():
+    from app.lora import api
+    from pydantic import ValidationError
+
+    api.CaptionBody(caption="x" * api.MAX_CAPTION_CHARS)
+    for bad in (
+        lambda: api.CaptionBody(caption="x" * (api.MAX_CAPTION_CHARS + 1)),
+        lambda: api.BucketCreate(name="n" * 201),
+        lambda: api.BucketPatch(targets=["t"] * 65),
+        lambda: api.BucketPatch(targets=["t" * 201]),
+    ):
+        with pytest.raises(ValidationError):
+            bad()
