@@ -8,11 +8,16 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LoraSheetCell from './LoraSheetCell.vue'
 import LoraSheetLightbox from './LoraSheetLightbox.vue'
+import LoraPngCaptions from './LoraPngCaptions.vue'
+import { readCaptions, pinItems, downloadPng } from '../lora/sheetPng.js'
 import { api, rowLabel, colLabel as colLabelOf } from '../lora/sheetLabels.js'
 
 const props = defineProps({
   sheetId: { type: String, required: true },
   isPinned: { type: Function, default: () => false },
+  // The compare board's pins (any sheet's): when some are on this sheet, the
+  // PNG holds only those.
+  pins: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['pin', 'toast', 'changed', 'deleted', 'opened'])
 const { t } = useI18n()
@@ -20,8 +25,10 @@ const { t } = useI18n()
 const current = ref(null)
 const busy = ref(false)
 const confirmDelete = ref(false)
-// Save PNG with only the strength labels written on it, for posting.
-const strengthOnly = ref(false)
+// What the saved PNG has written on it (shared with the other save buttons).
+const captions = ref(readCaptions())
+const pinsHere = computed(() => current.value ? pinItems(props.pins, [current.value.id]) : [])
+const saving = ref(false)
 const editingName = ref(false)
 const nameDraft = ref('')
 const lightbox = ref(null)      // { r, c }
@@ -62,6 +69,20 @@ function cellOf(r, c) {
 }
 const cells = computed(() => current.value
   ? current.value.grid.map((row, r) => row.map((_, c) => cellOf(r, c))) : [])
+
+async function savePng() {
+  const s = current.value
+  if (!s) return
+  saving.value = true
+  try {
+    if (pinsHere.value.length) {
+      await downloadPng('/api/lora/sheets/pins.png', { items: pinsHere.value, captions: captions.value },
+        `${s.name}_pins_${pinsHere.value.length}.png`)
+    } else {
+      await downloadPng(`/api/lora/sheets/${s.id}/grid.png?captions=${captions.value.join(',')}`, null, `${s.name}.png`)
+    }
+  } catch (e) { toast(e.message, 'error') } finally { saving.value = false }
+}
 
 async function load() {
   stop()
@@ -207,12 +228,11 @@ onBeforeUnmount(() => { alive = false; stop() })
             class="px-2.5 py-1 rounded-lg bg-amber-700/70 hover:bg-amber-600 text-xs">{{ t('loraSheet.drawRest') }}</button>
           <button type="button" :disabled="busy" @click="duplicateNewSeed"
             class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs">🎲 {{ t('loraSheet.newSeed') }}</button>
-          <label class="flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-800 text-xs cursor-pointer"
-            :title="t('loraSheet.strengthOnlyHint')">
-            <input type="checkbox" v-model="strengthOnly" class="accent-amber-400"> {{ t('loraSheet.strengthOnly') }}
-          </label>
-          <a :href="`/api/lora/sheets/${current.id}/grid.png${strengthOnly ? '?strength_only=true' : ''}`" download
-            class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs">⬇ {{ t('loraSheet.savePng') }}</a>
+          <LoraPngCaptions v-model="captions" />
+          <button type="button" :disabled="saving" @click="savePng"
+            :title="pinsHere.length ? t('loraSheet.savePinsHint') : ''"
+            class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs">⬇ {{ pinsHere.length
+              ? t('loraSheet.savePins', { n: pinsHere.length }) : t('loraSheet.savePng') }}</button>
           <button type="button" @click="deleteSheet" class="px-2.5 py-1 rounded-lg text-xs"
             :class="confirmDelete ? 'bg-red-700 text-white' : 'bg-gray-800 hover:bg-gray-700'">
             {{ confirmDelete ? t('loraSheet.confirmDelete') : t('loraSheet.delete') }}

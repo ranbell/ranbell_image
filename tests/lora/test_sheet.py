@@ -420,8 +420,8 @@ def test_default_name_is_the_lora_and_the_base_model():
     # epochs in one folder: the folder
     assert sh.new_sheet(_body())["name"] == f"my_style · {unet}"
     # one file in a shared folder is named by itself, not 'Krea2'
-    one = sh.new_sheet(_body(rows=[{"lora": "Krea2/flt_style.safetensors"}]))
-    assert one["name"] == f"flt_style · {unet}"
+    one = sh.new_sheet(_body(rows=[{"lora": "Krea2/my_style.safetensors"}]))
+    assert one["name"] == f"my_style · {unet}"
     # different LoRAs: the first, and how many more
     two = sh.new_sheet(_body(rows=[{"lora": "x/a.safetensors"}, {"lora": "b.safetensors"}]))
     assert two["name"] == f"a +1 · {unet}"
@@ -512,6 +512,71 @@ def test_strength_only_png_writes_nothing_but_the_strengths():
                                                         strength_only=True))) as im:
         rows = len(a["rows"]) + len(b["rows"])
         assert im.height == sheet_grid.HEAD_H + cell_h * rows + pad
+
+
+def test_png_captions_are_chosen_one_by_one():
+    # Strength, LoRA, model and details are each switched on or off. With
+    # nothing chosen only the pictures remain; an unknown name is ignored.
+    import io
+
+    from app.lora import sheet_grid
+    from PIL import Image
+
+    s = sh.new_sheet(_body())
+    cols, rows = len(sh.columns(s)), len(s["rows"])
+    cw, pad, head = sheet_grid.CELL_W, sheet_grid.PAD, sheet_grid.HEAD_H
+    cell_h = round(cw * s["height"] / s["width"])
+
+    def size(captions):
+        with Image.open(io.BytesIO(sheet_grid.compose(s, lambda sha: None, captions=captions))) as im:
+            assert not im.text
+            return im.size
+
+    bare = (pad + cw * cols + pad, pad + cell_h * rows + pad)
+    assert size([]) == bare
+    assert size(["nonsense"]) == bare
+    assert size(["strength"]) == (bare[0], head + cell_h * rows + pad)
+    assert size(["lora"])[0] == sheet_grid.LABEL_W + cw * cols + pad
+    model_only = size(["model"])[1]
+    assert bare[1] < model_only < size(["details"])[1]
+    # the default and the old strength_only flag are unchanged
+    assert size(None) == size(list(sheet_grid.CAPTIONS))
+    assert sheet_grid.captions_of(None, strength_only=True) == {"strength"}
+
+
+def test_pins_png_has_only_the_pinned_pictures_captioned_as_chosen():
+    import io
+
+    from app.lora import sheet_grid
+    from PIL import Image
+
+    s = sh.new_sheet(_body())
+    keys = sh.grid(s)[0]
+    s["renders"][keys[1]].update(status=sh.DONE, sha256="aa")
+    s["renders"][keys[2]].update(status=sh.DONE, sha256="bb")
+    colors = {"aa": (200, 0, 0), "bb": (0, 0, 200)}
+
+    def open_image(sha):
+        return Image.new("RGB", (90, 160), colors[sha]) if sha in colors else None
+
+    items = [(s, keys[1]), (s, keys[2])]
+    pad, gap = sheet_grid.PAD, sheet_grid.PIN_GAP
+    with Image.open(io.BytesIO(sheet_grid.compose_pins(items, open_image, []))) as im:
+        assert not im.text
+        # two pictures at their own size, nothing written
+        assert im.size == (pad + 90 + gap + 90 + pad, pad + 160 + pad)
+        assert im.getpixel((pad + 45, pad + 80)) == (200, 0, 0)
+        assert im.getpixel((pad + 90 + gap + 45, pad + 80)) == (0, 0, 200)
+    with Image.open(io.BytesIO(sheet_grid.compose_pins(items, open_image, ["strength"]))) as im:
+        assert im.width == pad + 90 + gap + 90 + pad and im.height > pad + 160 + pad
+
+    lora = s["rows"][0]
+    r = s["renders"][keys[1]]
+    assert sheet_grid.pin_caption(s, keys[1], frozenset({"strength"})) == [f"{r['strength']:g}"]
+    line = sheet_grid.pin_caption(s, keys[1], frozenset({"lora", "strength", "model"}))[0]
+    assert sheet_grid.row_label(lora) in line and sh.file_stem(s["models"]["unet"]) in line
+    assert len(sheet_grid.pin_caption(s, keys[1], frozenset({"details"}))) == 1
+    assert "seed" in sheet_grid.pin_caption(s, keys[1], frozenset({"details"}))[0]
 
 
 def test_prefill_takes_the_shape_from_the_picture_itself():
@@ -609,6 +674,17 @@ def test_rename_and_stack_png_routes(store, monkeypatch):
     r = client.post("/api/lora/sheets/stack.png", json={"ids": [a["id"], b["id"]]})
     assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
     assert client.post("/api/lora/sheets/stack.png", json={"ids": ["nope"]}).status_code == 404
+    r = client.post("/api/lora/sheets/stack.png", json={"ids": [a["id"]], "captions": ["strength"]})
+    assert r.status_code == 200
+    r = client.get(f"/api/lora/sheets/{a['id']}/grid.png?captions=strength,lora")
+    assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    key = sheet_api.sh.grid(a)[0][1]
+    pins = {"items": [{"sheet_id": a["id"], "key": key}, {"sheet_id": b["id"], "key": key}],
+            "captions": ["strength", "lora"]}
+    r = client.post("/api/lora/sheets/pins.png", json=pins)
+    assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    bad = {"items": [{"sheet_id": a["id"], "key": "nope"}]}
+    assert client.post("/api/lora/sheets/pins.png", json=bad).status_code == 404
 
 
 def test_a_picture_without_a_prompt_starts_from_its_wd14_tags():

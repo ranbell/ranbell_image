@@ -462,17 +462,25 @@ def _png(data: bytes, name: str) -> Response:
         "Content-Disposition": f"attachment; filename=\"{safe}.png\"; filename*=UTF-8''{full}"})
 
 
+def _caption_list(captions: str | None) -> list[str] | None:
+    """``?captions=strength,lora`` → the list; absent → None (all of them)."""
+    return None if captions is None else [c for c in captions.split(",") if c]
+
+
 @router.get("/sheets/{sheet_id}/grid.png")
-async def sheet_png(sheet_id: str, request: Request, strength_only: bool = False):
+async def sheet_png(sheet_id: str, request: Request, strength_only: bool = False,
+                    captions: str | None = None):
     sheet = await _load(request, sheet_id)
     data = await asyncio.get_running_loop().run_in_executor(
-        None, sheet_grid.compose, sheet, await _opener(request, [sheet]), strength_only)
+        None, sheet_grid.compose, sheet, await _opener(request, [sheet]), strength_only,
+        _caption_list(captions))
     return _png(data, sheet["name"])
 
 
 class StackBody(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=12)
     strength_only: bool = False
+    captions: list[str] | None = Field(default=None, max_length=8)
 
 
 @router.post("/sheets/stack.png")
@@ -480,5 +488,35 @@ async def stack_png(body: StackBody, request: Request):
     """Several sheets stacked on shared strength columns, as one picture."""
     sheets = [await _load(request, i) for i in dict.fromkeys(body.ids)]
     data = await asyncio.get_running_loop().run_in_executor(
-        None, sheet_grid.compose_stack, sheets, await _opener(request, sheets), body.strength_only)
+        None, sheet_grid.compose_stack, sheets, await _opener(request, sheets), body.strength_only,
+        body.captions)
     return _png(data, "lora_sheets_" + str(len(sheets)))
+
+
+class PinItem(BaseModel):
+    sheet_id: str = Field(min_length=1, max_length=64)
+    key: str = Field(min_length=1, max_length=64)
+
+
+class PinsBody(BaseModel):
+    items: list[PinItem] = Field(min_length=1, max_length=12)
+    captions: list[str] | None = Field(default=None, max_length=8)
+
+
+@router.post("/sheets/pins.png")
+async def pins_png(body: PinsBody, request: Request):
+    """The pinned pictures side by side at full size, captioned as chosen."""
+    loaded: dict[str, dict] = {}
+    items: list[tuple[dict, str]] = []
+    for it in body.items:
+        if it.sheet_id not in loaded:
+            loaded[it.sheet_id] = await _load(request, it.sheet_id)
+        sheet = loaded[it.sheet_id]
+        if it.key not in sheet["renders"]:
+            raise HTTPException(404, f"no picture {it.key} in sheet {it.sheet_id}")
+        items.append((sheet, it.key))
+    # Look up only the pinned pictures' files, not every picture of each sheet.
+    wanted = [{"renders": {k: s["renders"][k]}} for s, k in items]
+    data = await asyncio.get_running_loop().run_in_executor(
+        None, sheet_grid.compose_pins, items, await _opener(request, wanted), body.captions)
+    return _png(data, "lora_pins_" + str(len(items)))

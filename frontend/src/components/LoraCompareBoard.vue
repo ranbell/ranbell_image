@@ -6,11 +6,13 @@
  */
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import LoraPngCaptions from './LoraPngCaptions.vue'
+import { readCaptions, downloadPng } from '../lora/sheetPng.js'
 
 const props = defineProps({
-  items: { type: Array, required: true },   // [{ sha256, label, w, h }]
+  items: { type: Array, required: true },   // [{ sha256, label, sheet_id, key, w, h }]
 })
-const emit = defineEmits(['remove', 'clear', 'close'])
+const emit = defineEmits(['remove', 'clear', 'close', 'toast'])
 const { t } = useI18n()
 
 const view = ref({ s: 1, x: 0, y: 0 })
@@ -42,6 +44,19 @@ function onMove(e) {
 }
 function onUp() { drag = null }
 function reset() { view.value = { s: 1, x: 0, y: 0 } }
+
+// Save the pinned pictures side by side as one PNG, captioned as chosen.
+const captions = ref(readCaptions())
+const saving = ref(false)
+const savable = computed(() => props.items.filter(i => i.sheet_id && i.key))
+async function savePng() {
+  saving.value = true
+  try {
+    await downloadPng('/api/lora/sheets/pins.png',
+      { items: savable.value.map(i => ({ sheet_id: i.sheet_id, key: i.key })), captions: captions.value },
+      `lora_pins_${savable.value.length}.png`)
+  } catch (e) { emit('toast', { msg: e.message, type: 'error' }) } finally { saving.value = false }
+}
 </script>
 
 <template>
@@ -50,7 +65,10 @@ function reset() { view.value = { s: 1, x: 0, y: 0 } }
       <h4 class="font-semibold">📌 {{ t('loraSheet.boardTitle', { n: items.length }) }}</h4>
       <span class="text-[11px] text-gray-500">{{ t('loraSheet.boardHelp') }}</span>
       <span v-if="view.s > 1" class="text-[11px] text-sky-300 font-mono">×{{ view.s.toFixed(1) }}</span>
-      <div class="ml-auto flex gap-1.5">
+      <div class="ml-auto flex flex-wrap gap-1.5">
+        <LoraPngCaptions v-if="savable.length" v-model="captions" />
+        <button v-if="savable.length" type="button" :disabled="saving" @click="savePng"
+          class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs">⬇ {{ t('loraSheet.savePng') }}</button>
         <button type="button" @click="reset" class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs">{{ t('loraSheet.boardFit') }}</button>
         <button type="button" @click="emit('clear')" class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs">{{ t('loraSheet.boardClear') }}</button>
         <button type="button" @click="emit('close')" class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs">{{ t('loraSheet.stackClose') }}</button>

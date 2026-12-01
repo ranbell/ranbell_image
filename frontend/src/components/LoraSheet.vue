@@ -168,12 +168,12 @@ watch(() => props.show, async (open) => {
       <div class="flex-1 min-w-0 min-h-0 flex flex-col">
         <LoraSheetForm v-if="mode === 'new' && options" :key="formKey" :options="options" :prefill="prefill"
           @created="onCreated" @toast="onToast" @prefill-used="emit('prefill-used')" />
-        <LoraSheetGrid v-else-if="mode === 'sheet' && currentId" :sheet-id="currentId" :is-pinned="isPinned"
+        <LoraSheetGrid v-else-if="mode === 'sheet' && currentId" :sheet-id="currentId" :is-pinned="isPinned" :pins="pins"
           @pin="togglePin" @toast="onToast" @changed="loadList" @deleted="onDeleted" @opened="onOpened" />
-        <LoraSheetStack v-else-if="mode === 'stack'" :ids="stackIds" :is-pinned="isPinned"
+        <LoraSheetStack v-else-if="mode === 'stack'" :ids="stackIds" :is-pinned="isPinned" :pins="pins"
           @pin="togglePin" @toast="onToast" @open="openSheet" @close="closeStack" />
         <LoraCompareBoard v-else-if="mode === 'board'" :items="pins"
-          @remove="togglePin" @clear="pins = []" @close="closeBoard" />
+          @remove="togglePin" @clear="pins = []" @close="closeBoard" @toast="onToast" />
 
         <!-- Compare-board tray -->
         <div v-if="pins.length && mode !== 'board'"
