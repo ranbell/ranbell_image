@@ -3,11 +3,13 @@
  * Pre-training diagnosis of one bucket (backend `lora/diagnose.py`):
  * what the trigger will absorb besides its targets, what the strip step
  * took out of the descriptions (light and medium words are what washed
- * flt_style_ver2 out), how one-sided the set was shot, and which pictures
+ * a style LoRA out), how one-sided the set was shot, and which pictures
  * are the same picture twice.
  *
- * Advice only — nothing here blocks an export. Fetched when unfolded and
- * when asked; captions and tags change under it, so it is never cached.
+ * Advice only — nothing here blocks an export. Read when the bucket opens
+ * and after every change the parent reports (captions and tags change under
+ * it, so it is never cached), so the picture list can mark each burn-in
+ * candidate's pictures even while this panel is folded.
  */
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -19,7 +21,7 @@ const props = defineProps({
   // a picture removed): an open panel reads again.
   version: { type: Number, default: 0 },
 })
-const emit = defineEmits(['absorb', 'remove', 'focus', 'risks'])
+const emit = defineEmits(['absorb', 'remove', 'focus', 'risks', 'burnmap', 'filter'])
 const { t, te } = useI18n()
 
 const open = ref(false)
@@ -45,7 +47,21 @@ const stripShared = computed(() => strip.value.words.filter(w => w.count > 1))
 const stripWords = computed(() => stripAll.value ? strip.value.words : stripShared.value.slice(0, STRIP_SHOWN))
 const stripHidden = computed(() => strip.value.words.length - Math.min(stripShared.value.length, STRIP_SHOWN))
 const lightWords = computed(() => strip.value.words.filter(w => w.kind === 'light' && w.share >= LIGHT_SHARE))
-const oddTargets = computed(() => strip.value.targets.filter(x => !x.in_full || x.in_caption))
+const oddTargets = computed(() => strip.value.targets.filter(x => !x.in_full || x.in_caption || x.rare))
+const suggest = computed(() => strip.value.suggest || [])
+
+// sha → the risk tags its caption leaves out, and tag → its pictures: the
+// list marks each picture and filters by a tag.
+function burnMap(body) {
+  const bySha = {}
+  const byTag = {}
+  for (const r of body?.burn_in || []) {
+    if (r.status !== 'risk') continue
+    byTag[r.tag] = r.shas || r.examples
+    for (const sha of byTag[r.tag]) (bySha[sha] ||= []).push(r.tag)
+  }
+  return { bySha, byTag }
+}
 
 async function load() {
   const mine = ++seq
@@ -59,6 +75,7 @@ async function load() {
     if (mine !== seq) return
     data.value = body
     emit('risks', body.burn_in.filter(r => r.status === 'risk').length)
+    emit('burnmap', burnMap(body))
   } catch (e) {
     if (mine === seq) error.value = String(e.message || e)
   } finally {
@@ -68,7 +85,7 @@ async function load() {
 
 function toggle() {
   open.value = !open.value
-  if (open.value) load()
+  if (open.value && !data.value) load()
 }
 
 watch(() => props.bucketId, () => {
@@ -76,9 +93,10 @@ watch(() => props.bucketId, () => {
   data.value = null
   error.value = ''
   emit('risks', null)
-  if (open.value) load()
-})
-watch(() => [props.version, props.absorbOk.join('\n')], () => { if (open.value) load() })
+  emit('burnmap', burnMap(null))
+  load()
+}, { immediate: true })
+watch(() => [props.version, props.absorbOk.join('\n')], () => load())
 
 function pct(v) { return `${Math.round((v || 0) * 100)}%` }
 function slotLabel(slot) {
@@ -132,13 +150,19 @@ function setAbsorb(tag, on) {
           </p>
           <p v-if="data.too_few" class="text-gray-500">{{ t('lora.diag.tooFew', { n: data.thresholds.min_images }) }}</p>
           <p v-else-if="!data.burn_in.length" class="text-emerald-300">{{ t('lora.diag.noBurn') }}</p>
+          <p v-if="risks.length" class="text-[11px] text-gray-400 leading-snug">{{ t('lora.diag.kindHelp') }}</p>
           <div v-for="r in [...risks, ...intended]" :key="r.tag"
             class="flex flex-wrap items-center gap-2 p-1.5 rounded-lg border"
             :class="r.status === 'risk' ? 'bg-red-950/30 border-red-900/50' : 'bg-gray-900/40 border-gray-800 opacity-70'">
             <span class="font-mono" :class="r.status === 'risk' ? 'text-red-200' : 'text-gray-300'">{{ r.tag }}</span>
+            <span v-if="r.kind" class="px-1.5 rounded text-[10px] bg-gray-800 text-gray-300 cursor-help"
+              :title="t(`lora.diag.tagAdvice.${r.kind}`)">{{ t(`lora.diag.tagKind.${r.kind}`) }}</span>
             <span class="text-[11px] text-gray-400">
               {{ t('lora.diag.burnLine', { present: pct(r.present), unsaid: pct(r.uncaptioned) }) }}
             </span>
+            <button v-if="r.status === 'risk' && (r.shas || []).length" type="button"
+              class="text-[11px] text-amber-300 hover:text-amber-100 underline underline-offset-2"
+              @click="emit('filter', { tag: r.tag, shas: r.shas })">{{ t('lora.diag.showPictures', { n: r.shas.length }) }}</button>
             <button v-for="sha in r.examples" :key="sha" type="button" @click="emit('focus', sha)"
               :title="t('lora.diag.toCaption')">
               <img :src="`/api/thumbnails/${sha}.webp`" class="w-8 h-8 rounded object-cover hover:ring-2 ring-amber-400" loading="lazy" />
@@ -203,7 +227,18 @@ function setAbsorb(tag, on) {
             <span v-for="x in oddTargets" :key="x.target" class="text-[11px]">
               <span class="font-mono text-amber-200">{{ x.target }}</span>
               <span v-if="!x.in_full" class="text-gray-400"> — {{ t('lora.diag.targetNeverSaid') }}</span>
-              <span v-else class="text-red-300"> — {{ t('lora.diag.targetLeft', { n: x.in_caption }) }}</span>
+              <span v-else-if="x.in_caption" class="text-red-300"> — {{ t('lora.diag.targetLeft', { n: x.in_caption }) }}</span>
+              <span v-else class="text-gray-400"> — {{ t('lora.diag.targetRare', { n: x.in_full, total: strip.total }) }}</span>
+            </span>
+          </div>
+          <div v-if="suggest.length" class="flex flex-col gap-0.5 mt-1">
+            <span class="text-[11px] text-gray-400">{{ t('lora.diag.suggestTitle') }}</span>
+            <span class="text-[11px] text-gray-500 leading-snug">{{ t('lora.diag.suggestHelp') }}</span>
+            <span class="text-[11px]">
+              <span v-for="w in suggest" :key="w.word" class="mr-2">
+                <span class="font-mono text-violet-200">{{ w.word }}</span>
+                <span class="text-gray-500"> {{ w.count }}/{{ strip.total }}</span>
+              </span>
             </span>
           </div>
         </section>

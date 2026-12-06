@@ -15,7 +15,7 @@ belongs to (`tags.conflict`). Four readings, no model calls:
 - **stripped**: what the strip step took out of the VLM's description — the
   words the trigger is told to stand for. WD14 hardly tags style or light,
   so burn-in cannot see "bright daylight" taken out of half the captions;
-  this can (flt_style_ver2, 2026-11: the trigger learned "brighter", and
+  this can (a style LoRA, 2026-11: the trigger learned "brighter", and
   faces washed out at strength 1)
 - **skew**:    one camera distance, one angle, one room, one hour for nearly all
 - **duplicates**: pictures that are the same picture (dHash), which weigh twice
@@ -159,6 +159,97 @@ def mentions(caption: str | list[str], tag: str) -> bool:
     return False
 
 
+# ── What kind of thing a tag is ───────────────────────────────────────────────
+#
+# Whether the trigger should absorb a tag depends on what it is: a style LoRA
+# wants the medium and nothing else; an expression or a pose learned by the
+# trigger comes back every time (wta_style, 2026-12: closed_mouth in 62% of
+# the pictures and unsaid in 72% of those — a VLM does not mention a mouth
+# that is doing nothing). The kind is advice for the Showrunner, never a
+# decision: the buttons stay "learn it" and "write it".
+
+#: Tags that name the medium or the drawing, beyond the words in _MEDIUM.
+_MEDIUM_TAGS = frozenset({
+    "traditional_media", "sketch", "lineart", "no_lineart", "flat_color", "monochrome",
+    "greyscale", "grayscale", "partially_colored", "limited_palette", "spot_color",
+    "realistic", "painting_(medium)", "marker_(medium)", "colored_pencil_(medium)",
+    "ink_(medium)", "graphite_(medium)", "official_art", "chibi", "oekaki",
+})
+#: Background and marks on the picture, not in it.
+_BACKGROUND_TAGS = frozenset({
+    "signature", "watermark", "artist_name", "text", "english_text", "border",
+    "letterboxed", "dated", "web_address", "copyright", "logo", "frame",
+})
+#: Faces: what a face is doing. Eye *colour* is appearance, not expression.
+_FACE_HEADS = frozenset({
+    "smile", "grin", "blush", "mouth", "lips", "teeth", "tongue", "fang", "fangs",
+    "eyes", "expressionless", "frown", "pout", "tears", "crying", "sweatdrop", "smirk",
+})
+_FACE_TAGS = frozenset({":d", ":o", ":3", ";d", ":p", "^_^", "o_o", "expressionless"})
+#: How the picture was shot and where: camera, pose, gaze, place, time.
+_POSE_SLOTS = frozenset({
+    "posture", "arms", "camera_pitch", "camera_side", "camera_distance",
+    "gaze_pitch", "gaze_target", "room", "time_of_day",
+})
+_POSE_TAGS = frozenset({
+    "indoors", "outdoors", "solo_focus", "from_side", "from_behind", "from_above",
+    "from_below", "dutch_angle", "profile", "looking_back", "looking_down",
+    "looking_up", "head_tilt", "leaning_forward", "contrapposto", "dynamic_pose",
+    "sky", "cloud", "day", "night", "scenery",
+})
+#: Where it is: a ``blue_sky`` is a place before it is a blue thing.
+_PLACE_HEADS = frozenset({
+    "sky", "cloud", "clouds", "tree", "trees", "grass", "water", "sea", "ocean",
+    "window", "building", "buildings", "city", "street", "road", "field", "forest",
+    "room", "floor", "wall", "beach", "snow", "rain", "cityscape", "scenery",
+})
+#: Appearance without a colour or length on it.
+_APPEARANCE_HEADS = frozenset({
+    "hair", "bangs", "sidelocks", "ponytail", "twintails", "braid", "ahoge", "bob",
+    "eyes", "skin", "ears", "tail", "horns", "wings", "breasts", "dress", "skirt",
+    "shirt", "blouse", "jacket", "coat", "sweater", "hoodie", "cardigan", "uniform",
+    "hat", "cap", "hood", "ribbon", "bow", "bowtie", "hairband", "hairclip",
+    "gloves", "boots", "shoes", "socks", "thighhighs", "pantyhose", "kneehighs",
+    "earrings", "necklace", "choker", "jewelry", "glasses", "bag", "scarf",
+    "collar", "sleeves", "apron", "kimono", "swimsuit", "bikini", "flower",
+})
+
+#: The kinds, in the order the screen explains them.
+KINDS = ("medium", "face", "pose", "light", "appearance", "background", "other")
+
+
+def advise(tag: str) -> str:
+    """Which kind of thing a WD14 tag names — one of KINDS.
+
+    ``closed_mouth`` → face, ``sketch`` → medium, ``long_hair`` → appearance,
+    ``white_background`` → background. Order matters: ``blue_eyes`` is an eye
+    colour (appearance) before it is an eye (face), and ``pastel_colors`` is
+    light and colour before its "pastel" makes it look like a coloured thing."""
+    from ..tags.conflict import _COLOURS, _LENGTHS, _PATTERNS, _parts, slot_of
+
+    name = norm_tag(tag)
+    if not name:
+        return "other"
+    words = _words(name.replace("_", " "))
+    head, mods = _parts(name)
+    if name in _BACKGROUND_TAGS or name.endswith("_background"):
+        return "background"
+    if name in _MEDIUM_TAGS or name.endswith("_(medium)") or any(w in _MEDIUM for w in words):
+        return "medium"
+    if head in ("eyes", "eye") and mods & _COLOURS:
+        return "appearance"
+    if (slot_of(name) in ("mouth", "eyes") or name in _FACE_TAGS
+            or head in _FACE_HEADS):
+        return "face"
+    if slot_of(name) in _POSE_SLOTS or name in _POSE_TAGS or head in _PLACE_HEADS:
+        return "pose"
+    if head in _LIGHT or name in _LIGHT:
+        return "light"
+    if mods & (_COLOURS | _LENGTHS | _PATTERNS) or head in _APPEARANCE_HEADS:
+        return "appearance"
+    return "other"
+
+
 # ── The three readings ────────────────────────────────────────────────────────
 
 def burn_in(rows: list[tuple[str, list[str], str]], absorb_ok: list[str] | None = None) -> list[dict]:
@@ -194,7 +285,11 @@ def burn_in(rows: list[tuple[str, list[str], str]], absorb_ok: list[str] | None 
             "present": round(share, 3),
             "uncaptioned": round(missed_share, 3),
             "status": "intended" if tag in ok else "risk",
+            "kind": advise(tag),
             "examples": missed[:EXAMPLES],
+            # Every picture whose caption leaves it out — the list to work
+            # through, not three to look at.
+            "shas": missed,
         })
     out.sort(key=lambda r: (r["status"] != "risk", -r["present"] * r["uncaptioned"], r["tag"]))
     return out
@@ -392,9 +487,41 @@ def stripped(rows: list[tuple[str, str, str]], trigger: str, targets: list[str])
     for target in targets or []:
         said = sum(1 for _, full, _ in rows if mentions(full, target))
         left = sum(1 for _, _, cap in rows if mentions(without_trigger(cap, trigger), target))
-        per_target.append({"target": target, "in_full": said, "in_caption": left})
+        per_target.append({"target": target, "in_full": said, "in_caption": left,
+                           # Said in a few descriptions only: the strip has
+                           # little to take out, so it teaches the trigger little.
+                           "rare": 0 < said < n * TARGET_RARE_SHARE})
     return {"total": n, "words": words, "targets": per_target, "pictures": pictures,
-            "too_long": long_ones}
+            "too_long": long_ones, "suggest": suggest_targets(rows, targets)}
+
+
+#: A medium word in this share of the descriptions, and not a target, is
+#: offered as a target to consider.
+SUGGEST_SHARE = 0.5
+#: A target said in fewer than this share of the descriptions is "rare".
+TARGET_RARE_SHARE = 0.2
+
+
+def suggest_targets(rows: list[tuple[str, str, str]], targets: list[str] | None) -> list[dict]:
+    """Style words most descriptions use that are not learning targets.
+
+    Left in the captions they stay words — the LoRA will not draw that way
+    unless the prompt says so. Medium words only: light and colour words were
+    tried and were noise ("dark" of dark hair, "light" of light brown, "high"
+    of a high angle — wta_style, 2026-12), and a trigger that learns light
+    brightens every picture anyway. Read from the full descriptions, as the
+    VLM wrote them, so a word already stripped still counts."""
+    n = len(rows)
+    if n < MIN_IMAGES:
+        return []
+    taken = {_stem(w) for t in targets or [] for w in _words(t)}
+    seen: Counter[str] = Counter()
+    for _, full, _ in rows:
+        seen.update({w for w in _words(full) if w in _MEDIUM})
+    out = [{"word": w, "count": c, "share": round(c / n, 3), "kind": _kind(w)}
+           for w, c in seen.items() if c >= n * SUGGEST_SHARE and _stem(w) not in taken]
+    out.sort(key=lambda r: (-r["count"], r["word"]))
+    return out
 
 
 def _slot_value(slot: str, tag: str) -> str:

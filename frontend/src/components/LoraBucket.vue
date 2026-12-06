@@ -49,6 +49,26 @@ const exportTimers = new Map()
 // the number of burn-in risks it last found (null = not read yet).
 const diagVersion = ref(0)
 const diagRisks = ref(null)
+// Burn-in risks by picture (sha → tags its caption leaves out) and by tag,
+// from the diagnosis; and the tag the list is narrowed to. The filter keeps
+// the pictures it started with, so a caption fixed in it loses its mark in
+// place and the rest still stand out.
+const burnBySha = ref({})
+const burnByTag = ref({})
+const burnFilter = ref(null)  // { tag, shas: Set }
+const shownItems = computed(() => {
+  const items = current.value?.items || []
+  const f = burnFilter.value
+  return f ? items.filter(i => f.shas.has(i.sha256)) : items
+})
+function onBurnmap(m) {
+  burnBySha.value = m?.bySha || {}
+  burnByTag.value = m?.byTag || {}
+}
+function filterBurn({ tag, shas }) {
+  burnFilter.value = { tag, shas: new Set(shas || burnByTag.value[tag] || []) }
+}
+watch(() => current.value?.id, () => { burnFilter.value = null })
 
 const incoming = computed(() => props.incomingShas.filter(Boolean))
 const incomingNew = computed(() => {
@@ -601,18 +621,28 @@ onBeforeUnmount(() => {
 
           <LoraDiagnosis :bucket-id="current.id" :absorb-ok="current.absorb_ok || []" :version="diagVersion"
             @absorb="setAbsorbOk" @remove="sha => removeItem({ sha256: sha })" @focus="focusItem"
-            @risks="n => diagRisks = n" />
+            @risks="n => diagRisks = n" @burnmap="onBurnmap" @filter="filterBurn" />
+          <div v-if="burnFilter" class="px-4 py-1.5 flex items-center gap-2 text-xs border-b border-gray-800 bg-red-950/30">
+            <span class="text-red-200">{{ t('lora.diag.filtering', { tag: burnFilter.tag, n: burnFilter.shas.size }) }}</span>
+            <span class="text-[11px] text-gray-400">{{ t('lora.diag.filterLeft', { n: shownItems.filter(i => (burnBySha[i.sha256] || []).includes(burnFilter.tag)).length }) }}</span>
+            <button type="button" class="ml-auto px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700" @click="burnFilter = null">
+              {{ t('lora.diag.filterClear') }}
+            </button>
+          </div>
 
           <!-- Pictures -->
           <div class="flex-1 overflow-y-auto p-4 flex flex-col gap-3 min-h-0">
             <p v-if="!current.items.length" class="text-sm text-gray-500 text-center py-10">{{ t('lora.noItems') }}</p>
-            <div v-for="it in current.items" :key="it.sha256" :id="`lora-item-${it.sha256}`" class="flex gap-3 p-2 rounded-xl bg-gray-900/60 border border-gray-800">
+            <div v-for="it in shownItems" :key="it.sha256" :id="`lora-item-${it.sha256}`" class="flex gap-3 p-2 rounded-xl bg-gray-900/60 border border-gray-800">
               <img :src="`/api/thumbnails/${it.sha256}.webp`" class="w-28 h-28 rounded-lg object-cover shrink-0" loading="lazy"
                 @mouseenter="showPeek(it.sha256, $event)" @mouseleave="hidePeek" />
               <div class="flex-1 min-w-0 flex flex-col gap-1">
                 <div class="flex items-center gap-2 text-[11px]">
                   <span class="px-2 py-0.5 rounded-full" :class="statusClass(it)">{{ statusLabel(it) }}</span>
                   <span v-if="it.stale" class="text-sky-300">{{ t('lora.staleOne') }}</span>
+                  <button v-for="tag in burnBySha[it.sha256] || []" :key="tag" type="button"
+                    class="px-1.5 rounded-full bg-red-900/50 text-red-200 hover:bg-red-800/60 font-mono"
+                    :title="t('lora.diag.unsaidHere', { tag })" @click="filterBurn({ tag })">🔥 {{ tag }}</button>
                   <span v-if="it.error" class="text-red-300 truncate" :title="it.error">{{ it.error }}</span>
                   <div class="ml-auto flex gap-1">
                     <button v-if="it.full_caption" type="button" class="text-gray-400 hover:text-gray-200" @click="toggleFull(it.sha256)">

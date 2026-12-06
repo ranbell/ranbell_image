@@ -220,9 +220,9 @@ def test_a_slug_that_already_reads_as_the_name_stays():
 
 
 def test_a_bucket_renamed_before_the_slug_followed_catches_up():
-    b = bk.new_bucket("flt_style_v2", slug="flt_style")
-    assert bk.rename_slug(b, "flt_style_v2", taken=set()) is True
-    assert b["slug"] == "flt_style_v2"
+    b = bk.new_bucket("my_style_v2", slug="my_style")
+    assert bk.rename_slug(b, "my_style_v2", taken=set()) is True
+    assert b["slug"] == "my_style_v2"
 
 
 def test_a_target_change_does_not_skip_a_describe_in_waiting():

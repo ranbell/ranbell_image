@@ -56,7 +56,13 @@ def test_an_unavailable_switch_changes_nothing(two_targets):
 
 
 def test_the_krea2_prompt_asks_for_the_camera_every_time():
-    # An unsaid eye-level shot is learned by the trigger (flt_style_ver2).
+    # An unsaid eye-level shot is learned by the trigger (seen in a style LoRA).
     prompt = captioner.describe_prompt(target_model="krea2")
     assert "even for an ordinary shot" in prompt
     assert "eye level" in prompt and "full body" in prompt
+
+
+def test_the_krea2_prompt_asks_for_the_face_every_time():
+    # A closed mouth goes unsaid and the trigger learns it (wta_style, 2026-12).
+    prompt = captioner.describe_prompt(target_model="krea2")
+    assert "even a neutral one" in prompt and "mouth is open or closed" in prompt

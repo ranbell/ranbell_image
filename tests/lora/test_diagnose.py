@@ -58,6 +58,31 @@ def test_a_tag_in_every_picture_and_no_caption_is_a_risk():
     assert len(out[0]["examples"]) == dg.EXAMPLES
 
 
+def test_every_picture_that_leaves_it_out_is_listed_not_only_the_examples():
+    rows = _rows(n=10) + [("said", ["serafuku", "hat"], "a woman in a serafuku and a hat")]
+    out = {r["tag"]: r for r in dg.burn_in(rows)}
+    assert out["hat"]["shas"] == [f"s{i}" for i in range(10)]
+    assert len(out["hat"]["examples"]) == dg.EXAMPLES
+
+
+def test_a_candidate_says_what_kind_of_thing_it_is():
+    rows = [(f"s{i}", ["closed_mouth", "sketch"], "a woman stands") for i in range(5)]
+    assert {r["tag"]: r["kind"] for r in dg.burn_in(rows)} == {"closed_mouth": "face", "sketch": "medium"}
+
+
+@pytest.mark.parametrize("tag,kind", [
+    ("closed_mouth", "face"), ("smile", "face"), ("closed_eyes", "face"),
+    ("blue_eyes", "appearance"), ("long_hair", "appearance"), ("black_dress", "appearance"),
+    ("sketch", "medium"), ("traditional_media", "medium"), ("watercolor_(medium)", "medium"),
+    ("white_background", "background"), ("signature", "background"),
+    ("standing", "pose"), ("upper_body", "pose"), ("indoors", "pose"), ("blue_sky", "pose"),
+    ("backlighting", "light"), ("pastel_colors", "light"),
+    ("holding", "other"),
+])
+def test_advise_sorts_tags_by_what_they_name(tag, kind):
+    assert dg.advise(tag) == kind
+
+
 def test_a_tag_the_captions_say_is_not_a_risk():
     out = dg.burn_in(_rows(caption="a woman in a serafuku stands in a field"))
     assert [r["tag"] for r in out] == ["hat"]
@@ -192,15 +217,15 @@ def test_stripped_counts_captions_and_marks_light_and_medium():
     assert words["bright"]["phrases"] == ["bright"]
     assert "zqx" not in words  # the trigger is put in front, not taken out
     targets = {t["target"]: t for t in r["targets"]}
-    assert targets["bright"] == {"target": "bright", "in_full": 4, "in_caption": 0}
+    assert targets["bright"] == {"target": "bright", "in_full": 4, "in_caption": 0, "rare": False}
     # A target no description says word for word: a typo, most likely.
     assert targets["brigth"]["in_full"] == 0
 
 
 def test_stripped_on_nothing():
     assert dg.stripped([], "zqx", ["x"]) == {
-        "total": 0, "words": [], "targets": [{"target": "x", "in_full": 0, "in_caption": 0}],
-        "pictures": [], "too_long": 0}
+        "total": 0, "words": [], "targets": [{"target": "x", "in_full": 0, "in_caption": 0, "rare": False}],
+        "pictures": [], "too_long": 0, "suggest": []}
 
 
 @pytest.mark.asyncio
@@ -275,3 +300,29 @@ def test_a_looping_caption_is_not_compared_and_the_same_pair_is_cached():
     dg.removed_spans(full, cap)
     dg.removed_words(full, cap)
     assert dg._removed_tokens.cache_info().hits == 1
+
+
+# ── learning targets: too few, too rare ───────────────────────────────────────
+
+def _strip_rows(fulls):
+    return [(f"s{i}", full, "t, a woman") for i, full in enumerate(fulls)]
+
+
+def test_a_style_word_most_descriptions_use_is_suggested_as_a_target():
+    rows = _strip_rows(["a sketch with loose lines, soft light"] * 4 + ["a woman"])
+    got = {r["word"]: r["kind"] for r in dg.suggest_targets(rows, ["sketch"])}
+    # "sketch" is a target already; "lines" is a medium word to consider.
+    # Light words are not offered: "dark" of dark hair is noise.
+    assert got == {"lines": "medium"}
+
+
+def test_a_word_in_few_descriptions_is_not_suggested():
+    rows = _strip_rows(["a sketch"] * 2 + ["a woman"] * 3)
+    assert dg.suggest_targets(rows, []) == []
+
+
+def test_a_target_few_descriptions_say_is_rare():
+    rows = _strip_rows(["a watercolor of a woman"] + ["a woman"] * 9)
+    out = {t["target"]: t for t in dg.stripped(rows, "t", ["watercolor", "ink"])["targets"]}
+    assert out["watercolor"]["rare"] is True
+    assert out["ink"]["rare"] is False  # never said: shown as "never said", not "rare"
