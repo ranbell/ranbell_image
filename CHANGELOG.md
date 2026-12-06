@@ -8,15 +8,42 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning: 
 
 ## [Unreleased]
 
+---
+
+## [0.6.0] — 2026-12-01
+
+Make a LoRA of your own style or character from the gallery, train it with a
+container next to ranbell, and compare the epochs on a fixed seed.
+
 ### Added
 
+- **LoRA buckets** 📦 — gather pictures from the gallery, and a vision model writes each one a training caption
+  - Pick the **target model** (Krea 2 for now), a **trigger word** and the **learning targets** — what the trigger should stand for. The VLM describes everything it sees, camera position and expression included; a second step takes the targets out of the description by meaning, not by word match. A style target about colour or shading takes out the rendering words and keeps the colours of things
+  - Every caption can be corrected by hand, and a hand edit is never overwritten by a later rebuild unless you ask. **Describe all again** after the describe prompt changes, **Stop** while captioning, and captioning waits for the card while a render runs
+  - The **full description** can be unfolded under each caption with the words the strip took out marked, so a hand fix knows what to write back; the mark goes once the word is back
+  - Hover a picture to see the whole thumbnail, not the square crop
+- **Pre-training check** 🩺 on each bucket, before an hour of training is spent. Advice only; it never blocks an export
+  - **Burn-in forecast**: tags most pictures have and most captions leave out (from the library's WD14 tags). A tag you want learned can be marked "Learn this". Each tag says what kind of thing it is (style, expression, shot, light, appearance, background) with a rule of thumb for learning it or writing it; one click lists only the pictures whose captions leave it out, each marked 🔥 in the caption list until it is written in
+  - **What the trigger learns**: the words the strip took out of the descriptions, counted per caption, with light/colour and style/medium words marked — the reading that shows a style LoRA about to learn "brighter". Each learning target says whether any description uses it at all (catching typos) or only a few do; style words most descriptions use that are not targets are listed too
+  - **Words only one picture lost**, for captions the strip over-reached in; **composition skew** (one distance, angle, place or time of day); **near-duplicates**
+- **Dataset export** — a folder of bare PNGs (no prompt, workflow, EXIF or colour profile; orientation and colour applied to the pixels), one `.txt` caption each and a `meta.json`. Nothing in it says where the originals live. The folder is named after the bucket and follows a rename; the old folder stays. Also as a zip. The admin screen says whether the export folder is mounted and writable
+- **external/musubi** — a LoRA training container for Krea 2, built on kohya-ss/musubi-tuner, kept outside ranbell and reading the export folder. `train` checks the dataset and models, frees ComfyUI and Ollama from the card and trains with presets measured on a 16 GB card, retrying with more offload on out-of-memory; `status` shows progress, ETA and loss per epoch; `publish` writes a copy for sharing with the dates and file names taken out of the metadata
+- **LoRA comparison sheets** 📊 — one seed and one prompt, LoRAs down and strengths across, with 0 as the bare model shared by rows with the same trigger. Optional no-trigger column. Opened from a bucket (its LoRAs and trigger filled in), from a gallery picture (its prompt, seed and shape) or empty
+  - The picture being drawn shows as it forms; Stop, draw the rest, duplicate with a new seed. A sheet is capped at 4 MP a picture and 100 steps, so it cannot take down the shared card
+  - **Stack sheets** on shared strength columns, showing only what differs between them; a **compare board** zooms and pans up to four pictures together; **Save PNG** with the headings written on, choosing what is written (strength, LoRA, model, details); with pins on the sheet, only the pinned pictures are saved, side by side at full size
+  - The list groups by day, LoRA folder, LoRA or model, filters by period, model, LoRA folder, bucket and state, opens the newest three groups and shows 50 rows at a time — made for a thousand sheets
+- **Refine can use its own Ollama model** (`refine_model` in the admin screen; empty falls back to the VLM model)
 - **Checks on every push and pull request** (GitHub Actions): ruff, ESLint, the test suite, the frontend build, pip-audit / npm audit and a gitleaks secret scan. Images are published only after the checks pass, and a published image is scanned with Trivy
 - **CodeQL** (Python, JavaScript, workflows) and **Dependabot** (pip, npm, Actions, Docker)
 - **The same checks before a commit**: `scripts/check.sh` is what CI runs; `git config core.hooksPath .githooks` turns on a quick pre-commit check and lint before a push (tests and the rest run in CI)
-- **LoRA pre-training check** on each bucket. It forecasts what the trigger will absorb besides its targets: tags most pictures have and most captions leave out, read from the library's WD14 tags. It also marks a set shot one way (distance, angle, place, hour…) and pictures that are the same picture twice. A tag you want learned can be marked "Learn this". It is advice only and never blocks an export
 
 ### Changed
 
+- **Qdrant 1.20.2** (from 1.20.0): faster batched searches that share a filter, and HNSW graphs built the classic way again. A patch update; the data needs no migration — checked by restoring this release's snapshots into 1.20.2
+- **Refine rebuilds the sheet against the reference.** A ledger records what each step changed and why, and one last look at the reference rebuilds the whole sheet into one consistent picture — one story, one count, one body each, one place — keeping the reference's own pose. Placing leftover tags, staging and the objects are one call instead of three — each call had spent much of its time thinking afresh about the same sheet — and a new objects pass keeps, simplifies or elaborates the props
+- **Mixing several references follows the sliders.** The weighted WD14 analysis — a share per reference in proportion to its weight, the lighter side of a contradiction dropped — is now the mix itself, not a hint the merge ignored
+- **The screens load when first opened.** The first download was one 1.1 MB file with every screen in it; panels now load on first use, Vue is cached across releases, and the Analyzer's 3D plot uses a 1.6 MB build instead of 4.5 MB. A tab left open across an update reloads once instead of leaving dead buttons
+- **The API token never travels in a URL** (query strings end up in proxy logs and history); the screens send it in a header or the same-origin cookie. The app's own page gets its token over plain HTTP on a LAN address too
 - **Deleting every picture, erasing the cast's memory and resetting the cast ask for the phrase on the server too**, as schema changes and restores already did. A bare request used to run them; the dialogs now ask you to type `confirm`
 - **A second press of a whole-library job button gets the job already waiting or running** instead of queueing it again. A job on a selection is queued every time
 - **Other web pages can no longer reach the API through your browser.** CORS was open to every origin, so any page you opened could read the token from `/api/token` and call anything with it. CORS is off (set `CORS_ORIGINS` for a tool on another origin that needs it), `/api/token` answers only the app's own page, and the token cookie counts only on the app's own requests — not even from another service on the same host. Scripts and tools keep sending the token in a header as before
@@ -24,6 +51,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning: 
 
 ### Fixed
 
+- **The daily backup left out four collections**: the video studio's talks, the scan folders, and the LoRA buckets and sheets — hand-edited captions included. They are snapshotted and kept in the ledger like the Muse collections, and a test now fails when a new collection is not in the backup
+- **Vision models that fail on WebP** get WebP pictures as PNG (Ollama and OpenAI-compatible clients)
+- **Invoke opened with an empty workflow list** on its first open; the daily and stats panels stayed empty too
+- **Behind nginx, the app's own page was refused its token** when served on a port (Host lost its port); nginx now passes Host as the browser sent it
+- **A star set in the detail panel** did not show on the gallery grid after closing
 - **`migrate-paths` with `/` as the old prefix moved the whole library**; both prefixes must now name a folder
 - **A restore took any snapshot name as a path** on the Qdrant server; only a snapshot the collection has is accepted
 - **The thumbnail route could serve a file outside the thumbnail folder**; only hex ids reach the path

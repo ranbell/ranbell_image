@@ -13,7 +13,8 @@
 5. [クローンと設定](#5-クローンと設定)
 6. [アプリケーションの起動](#6-アプリケーションの起動)
 7. [初回起動](#7-初回起動)
-8. [トラブルシューティング](#8-トラブルシューティング)
+8. [LoRA 学習を使う場合（任意）](#8-lora-学習を使う場合任意)
+9. [トラブルシューティング](#9-トラブルシューティング)
 
 ---
 
@@ -148,12 +149,20 @@ cp docker-compose.override.yml.example docker-compose.override.yml
 |---|---|
 | `API_TOKEN` | 認証トークン。ブラウザが初回ロード時に自動取得するため手動設定不要。デフォルト: `RANBELL_IMAGE_API_TOKEN` |
 | `OLLAMA_URL` | Ollama のURL（埋め込みは常にこちら）。デフォルト: `http://host.docker.internal:11434` |
-| `EMBED_MODEL` | 埋め込みモデル名。デフォルト: `embeddinggemma:300m` |
+| `EMBED_MODEL` | 埋め込みモデル名。例の override では `embeddinggemma:300m` |
 | `VLM_MODEL` | テキスト / VLM モデル名（Ollama・他機能用）。デフォルト: `gemma4:e2b` |
 | `EMBED_DIM` | 埋め込みモデルの出力次元数。モデルと**必ず一致させること**。デフォルト: `768` |
 | `EMBED_DIM_SMALL` | 高速プリフェッチ用の縮小次元数。デフォルト: `256` |
 | `COMFYUI_URL` | ComfyUI のURL。デフォルト: `http://host.docker.internal:8188` |
 | `WD14_MODEL_DIR` | コンテナ内の WD14 モデルのマウントパス。`/mnt/models/wd14` に設定 |
+| `COMFYUI_WORKFLOWS_DIR` | ComfyUI の API 形式ワークフローを置くマウント先。デフォルト: `/mnt/comfy/workflows` |
+| `UTILITY_MODEL` | 短い構造化の呼び出し（分割・短い説明・翻訳）に使う小さなモデル。空なら `VLM_MODEL` |
+| `OLLAMA_TIMEOUT_SEC` | Ollama へのリクエストのタイムアウト（秒）。デフォルト: `300` |
+| `UNLOAD_LLM_BEFORE_RENDER` | ComfyUI に絵を送る直前に、Ollama が載せているモデルをすべて降ろす（16 GB のカードで描画の余地を作るため）。デフォルト: `true` |
+| `CORS_ORIGINS` | API を呼んでよい、ほかのブラウザのオリジン（JSON のリスト、例 `'["http://my-tool.lan:5173"]'`）。デフォルト: なし —— アプリ自身の画面には不要 |
+| `TZ` | タイムゾーン（例 `Asia/Tokyo`）。保存する画像のファイル名の日時と、Invoke・Muse が数える月に使う。デフォルト: UTC |
+
+> `EMBED_MODEL`・`EMBED_DIM`・`EMBED_DIM_SMALL` は、その環境で**初めて起動したときに1回だけ**読まれ、Qdrant に記録されます。以後は記録された値が優先され（食い違うと `OBSOLETE` とログに出ます）、変えるときは全ポイントを書き直す管理画面の操作になります。ほかのモデルの設定の多くは、あとから **管理 → 設定** でも変えられます。
 
 ### ボリュームマウント
 
@@ -281,7 +290,38 @@ Invoke（召喚）パネルはタグの意味検索に WD14 タグの埋め込�
 
 ---
 
-## 8. トラブルシューティング
+## 8. LoRA 学習を使う場合（任意）
+
+Ranbell Image は画像を **LoRA バケット** に集め、VLM でキャプションを付けて、データセットのフォルダを書き出します。学習そのものは別のコンテナ [external/musubi](external/musubi/README.ja.md) が、そのフォルダを読んで行います。LoRA を作らないなら、この節は飛ばして構いません。使い方は [LoRA の作り方](docs/guide/lora.ja.md) を参照してください。
+
+### 1. 書き出し先フォルダを backend にマウントする
+
+データセットを置くホストのフォルダを決め、`docker-compose.override.yml` で `/mnt/lora_export` として **書き込み可** でマウントします（例のファイルにもコメントで入っています）。
+
+```yaml
+services:
+  backend:
+    volumes:
+      - /your/lora/datasets:/mnt/lora_export
+```
+
+そのあと `docker compose up -d` で backend を作り直します。
+
+### 2. 管理画面で確かめる
+
+**管理 → 設定 → 📦 書き出し先フォルダ** の下に **書き込めます** と出ていれば OK です。「フォルダがありません」「書き込めません」と出るときは、マウントがないか、`:ro` になっています。
+
+**📦 キャプション用モデル** は空のままで構いません（VLM モデルを使います）。指定する場合は、**画像を読めるモデル**にしてください。画像を読めないモデルはエラーにならず、空の答えを返します。その画像はエラーとして印が付きます。
+
+### 3. 学習コンテナを用意する
+
+[external/musubi](external/musubi/README.ja.md) の手順に従います。フォルダはこのリポジトリの **外** にコピーしてください（モデルと学習結果で数十 GB になります）。その `.env` の `LORA_DATASETS_DIR` には、**上と同じホストのフォルダ** を書きます。コンテナを作り、Krea 2 のモデル3点を置きます。
+
+> 学習と画像生成は同じ GPU を使います。学習の前に、コントロールルームで **GENERATION** レーンを一時停止してください。
+
+---
+
+## 9. トラブルシューティング
 
 **まず診断タブを確認してください**
 
@@ -309,6 +349,18 @@ docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi
 1. `WD14_MODEL_DIR: /mnt/models/wd14` が environment セクションにある
 2. `- /your/models/wd14:/mnt/models/wd14:ro` ボリュームマウントがある
 3. そのディレクトリに `model.onnx` と `selected_tags.csv` の両方がある
+
+**LoRA:「書き出し先フォルダがありません」「書き込めません」**
+
+backend に `/mnt/lora_export` のマウントがないか、`:ro` でマウントされています。[8. LoRA 学習を使う場合](#8-lora-学習を使う場合任意) を参照してください。
+
+**LoRA: キャプションが「empty answer … may not be able to read images」でエラーになる**
+
+キャプション用モデル（空なら VLM モデル）が画像を読めません。**管理 → 設定 → 📦 キャプション用モデル** で画像を読めるモデルを選び、バケット画面で「エラーをやり直す」を押してください。
+
+**LoRA: 学習が VRAM 不足で落ちる**
+
+学習コンテナは、退避を増やして自動でやり直します。それでも落ちるなら、ほかのものがカードを使っています。GENERATION レーンを止めるか、`--preset 16gb-safe` で学習してください。[external/musubi](external/musubi/README.ja.md#うまくいかないとき) を参照してください。
 
 **ComfyUI ワークフローへのプロンプト注入が機能しない**
 

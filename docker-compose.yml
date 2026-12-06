@@ -1,6 +1,6 @@
 services:
   qdrant:
-    image: qdrant/qdrant:v1.20.0
+    image: qdrant/qdrant:v1.20.2
     restart: unless-stopped
     volumes:
       - ./qdrant_data:/qdrant/storage

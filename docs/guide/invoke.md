@@ -1,46 +1,51 @@
 # Invoke — Creator's Guide
 
-**Ranbell Image v0.2.0**
+**Ranbell Image v0.6.0**
 
 ---
 
 ## What is Invoke?
 
-*"I know what I want to make — I just can't put it into words yet."* — Invoke is for exactly that moment.
+For the moment when you cannot yet put into words what you want to make.
 
-Invoke is a **seed generation** panel. All you provide is a mood, some colors, and a rough impression. Five Spirits each interpret your intent through their own creative philosophy and generate five seeds in parallel. Pick one to adopt, send it to a full generation run, or respin just that Spirit and try again — the choice is yours.
+Invoke is a panel that **grows seeds from nothing**. All you give it is a mood, some colors and a rough impression. Six Spirits each read that through their own philosophy and grow up to six seeds in parallel. Adopt one, send it on to a full generation, or roll it again — the choice is yours.
 
 ```mermaid
 graph LR
-  IN["Your Intent\n(emoji · sliders · color)"]
-  AX["Axis Decomposition\n(8-dim snapshot)"]
+  IN["Your intent\n(emoji · sliders · colors)"]
+  AX["Axis decomposition\n(10-dimension snapshot)"]
   M["映 Mirror"]
   R["逆 Counter"]
   S["漂 Wander"]
   L["奔 Surge"]
   O["瞰 Vantage"]
-  OUT["5 Seeds\n(prompt + image)"]
+  P["愁 Poet"]
+  OUT["Up to six seeds\n(prompt + image)"]
 
   IN --> AX
-  AX --> M & R & S & L & O
-  M & R & S & L & O --> OUT
+  AX --> M & R & S & L & O & P
+  M & R & S & L & O & P --> OUT
 ```
 
 ---
 
-## The Five Spirits
+## The Six Spirits
 
-| Kanji | Name | Role | Frame |
-|:-----:|------|------|-------|
-| **映** | Mirror — Faithful | Realizes your intent without deviation; stays exactly on the axis centerline | Gold (alignment ≥ 85%) |
-| **逆** | Counter — Rebel | Shows the shadow of your desire; inverts exactly one axis to create contrast and depth | Obsidian (alignment ≤ 15%) |
-| **漂** | Wander — Stranger | Weaves in rare "guest" elements that feel like they always belonged | Gold (alignment ≥ 85%) |
-| **奔** | Surge — Lunatic | Embraces the impossible; commits fully to low-co-occurrence tags, treating even failed images as success | Obsidian (alignment ≤ 15%) |
-| **瞰** | Vantage — Oracle | Complete creative freedom; reads your intent deeply and focuses entirely on producing a striking result | Gold (alignment ≥ 85%) |
+| Kanji | Name | Role | Gold / obsidian frame |
+|:----:|------|------|----------------------------|
+| **映** | Mirror — Faithful | Realizes the intent on its centerline, without drifting | Gold (alignment ≥ 85%) |
+| **逆** | Counter — Rebel | Shows the shadow of the desire: inverts exactly one axis of the intent for contrast | Obsidian (alignment ≤ 15%) |
+| **漂** | Wander — Stranger | Weaves in a semantically close but rare "guest" tag, as if it had always been there | Gold (alignment ≥ 85%) |
+| **奔** | Surge — Lunatic | Accepts the impossible: commits to low-co-occurrence tags and counts even a failed picture as an answer | Obsidian (alignment ≤ 15%) |
+| **瞰** | Vantage — Oracle | Complete creative freedom: reads your intent deeply and goes all in on a striking result | Gold (alignment ≥ 85%) |
+| **愁** | Poet — Sorrow | All in on cinematic melancholy: however bright the input, it wraps it in film grain, muted colors and nostalgic light | Gold (alignment ≥ 85%) |
 
-> **About frame colors**
-> Mirror, Wander, and Vantage aim *toward* your intent — the closer the match, the more their gold frame glows.
-> Counter and Surge succeed *by moving away* — the lower the alignment, the more their obsidian frame rewards them.
+> **About the frame colors**  
+> For 映, 漂, 瞰 and 愁, being close to the intent is a good result, so a high alignment earns a gold frame.  
+> For 逆 and 奔, moving away from the intent is the point, so a low alignment earns an obsidian frame.
+
+> **About 愁 (Poet)**  
+> In the panel it starts switched on, with the other five. Turn it off under Spirit Selection when you do not want the melancholy tone. Its danbooru_tags always include `film_grain, depth_of_field, bokeh, muted_colors, analog_film, vintage_aesthetic`.
 
 ---
 
@@ -48,51 +53,51 @@ graph LR
 
 ![Panel overview](../screenshots/invoke_01_panel.png)
 
-The panel is split into **two panes**.
+The panel has **two panes**.
 
 | Pane | Contents |
-|------|----------|
-| **Left (Input Zone)** | Mode toggle · all input controls · Invoke button. Fixed width 340 px |
-| **Right (Output Zone)** | Top: Daily Oracle / Bottom: session results (Spirit cards) |
+|--------|------|
+| **Left (input)** | Mode switch, all input fields and the Summon button. 340 px wide |
+| **Right (output)** | Top: Today's Vision (Daily Oracle) / bottom: the session's Spirit cards |
 
-Open the panel from the `召` icon at the top-right of the header, or from the navigation bar.
+Open it with the `召` icon at the right of the header, or from the navigation bar.
 
 ---
 
 ## Light Mode
 
-The default state is Light mode. Controls appear top to bottom.
+The panel starts in Light mode. The controls run from top to bottom.
 
 ### Mood Emoji
 
 ![Emoji palette](../screenshots/invoke_03_emoji.png)
 
-Choose from 39 emoji across 7 categories. Multiple selections are allowed.
+39 emoji in 7 categories. Pick as many as you like.
 
 | Category | Examples |
-|----------|---------|
-| Light · Fire | ☀️ 🌙 🔥 ✨ |
-| Weather · Sky | ⛅ 🌧️ 🌈 ❄️ |
-| Water · Plants | 🌊 🍃 🌿 🌸 |
-| Flowers · Creatures | 🌺 🦋 🐈 🐦 |
-| Terrain · Places | 🏔️ 🌲 🏙️ 🏖️ |
-| Mystery · Objects | 🔮 📜 ⚙️ 🗝️ |
-| Emotion · People | 💫 🎭 👁️ 💭 |
+|----------|----|
+| Light & fire | ☀️ 🌙 🔥 ✨ |
+| Weather & sky | ⛅ 🌧️ 🌈 ❄️ |
+| Water & plants | 🌊 🍃 🌿 🌸 |
+| Flowers & creatures | 🌺 🦋 🐈 🐦 |
+| Terrain & places | 🏔️ 🌲 🏙️ 🏖️ |
+| Mystic & tools | 🔮 📜 ⚙️ 🗝️ |
+| Feelings & people | 💫 🎭 👁️ 💭 |
 
-Selected emoji feed into the mood and atmosphere axis decomposition. Selecting nothing means *"your call"* — the Spirits decide.
+The emoji feed the mood and atmosphere axes. Pick none and it is "up to the Spirits".
 
 ---
 
 ### Image Text
 
-A free-text field (up to 140 characters). Rough descriptions, single words, fragments — anything goes.
+A free-text box (up to 140 characters). A rough description or a list of words both work.
 
 ```
-Example: "ruins at dusk, silence, a last sliver of light"
-Example: "blue, melancholy, girl, rain"
+e.g. "dusk over ruins, silence, a little light"
+e.g. "blue, melancholy, girl, rain"
 ```
 
-You can also **invoke with this field empty**. Leaving everything to the emoji and sliders often produces the most unexpected seeds.
+You can **invoke with it empty**. Leaving everything to the emoji and sliders sometimes grows seeds you would not have expected.
 
 ---
 
@@ -100,12 +105,12 @@ You can also **invoke with this field empty**. Leaving everything to the emoji a
 
 ![Person spec](../screenshots/invoke_04_person.png)
 
-Use this when you specifically want a person in the image.
+For when a person must be in the picture.
 
-- **Gender**: `girl` / `boy` (neither = no specification)
-- **Count**: `1` / `2` / `3+` (unset = no specification)
+- **Gender**: `girl` / `boy` (neither pressed = not specified)
+- **Count**: `1` / `2` / `3+` (none pressed = not specified)
 
-Selecting neither button does not mean *"no person"* — it means *"no preference."* If a Spirit judges that a person fits, it will add one.
+With nothing pressed it means "no instruction about people", not "no people". A Spirit adds a person when it decides one is needed.
 
 ---
 
@@ -113,7 +118,7 @@ Selecting neither button does not mean *"no person"* — it means *"no preferenc
 
 ![Color palette](../screenshots/invoke_05_color.png)
 
-Add up to **6 colors** via the color picker. The colors you specify are reflected in the palette axis of each generated prompt.
+Add up to **6 colors** with the color picker. They go into the prompt's palette axis.
 
 ---
 
@@ -121,44 +126,44 @@ Add up to **6 colors** via the color picker. The colors you specify are reflecte
 
 ![Mood sliders](../screenshots/invoke_06_sliders.png)
 
-Four axes, each adjustable from −2 to +2. Center (0) is neutral.
+Four axes, each from −2 to +2. The center (0) is neutral.
 
 | Axis | Left (−2) | Right (+2) |
-|------|-----------|------------|
-| Warm / Cool | Cool, blue atmosphere | Warm, orange atmosphere |
-| Still / Dynamic | Stillness, silence, stasis | Energy, movement, vitality |
-| Dense / Sparse | Crowded, complex, information-rich | Breathing room, simple, minimal |
-| Concrete / Abstract | Realistic, representational, grounded | Abstract, conceptual, geometric |
+|----|----------|----------|
+| Warm / Cool | cold, blue | warm, orange |
+| Still / Moving | still, quiet, stagnant | dynamic, motion, energy |
+| Dense / Sparse | crowded, complex, busy | open space, simple, minimal |
+| Concrete / Abstract | concrete, photographic, real | abstract, conceptual, geometric |
 
 ### Camera Work
 
-Lock in a shot size and angle before invoking. Whatever you select is injected as a **hard constraint** on the composition axis — all five Spirits will honor it. Leave unset for *"AI decides."*
+Fix the shot size and the angle in advance. A choice is injected into the composition axis as a **lock**, so every enabled Spirit keeps to it. Leave both unset for "AI decides".
 
-**Shot Size** (7 options)
-
-| Button | Tag | Description |
-|--------|-----|-------------|
-| Wide | `wide_shot` | Wide angle, emphasizes background |
-| Full Body | `full_body` | Full character from head to toe |
-| Cowboy | `cowboy_shot` | Thigh to top |
-| Upper Body | `upper_body` | Waist to top |
-| Bust | `bust` | Chest to top |
-| Close-up | `close_up` | Face prominently framed |
-| Extreme Close-up | `extreme_close_up` | Extreme crop of eyes, mouth, etc. |
-
-**Angle** (7 options)
+**Shot size** (7 choices)
 
 | Button | Tag | Description |
-|--------|-----|-------------|
-| From Above | `from_above` | Looking down |
-| From Below | `from_below` | Looking up |
-| Side | `from_side` | Directly to the side |
-| Behind | `from_behind` | Back view |
-| Dutch | `dutch_angle` | Camera tilted for dramatic tension |
-| Aerial | `aerial_view` | Overhead, drone-like |
-| Worm's Eye | `worm_eye_view` | Extreme low angle from ground level |
+|--------|------|------|
+| Wide | `wide_shot` | wide angle, lots of background |
+| Full body | `full_body` | the whole character in frame |
+| Cowboy | `cowboy_shot` | thighs up |
+| Upper body | `upper_body` | waist up |
+| Bust | `bust` | chest up |
+| Close-up | `close_up` | the face, large |
+| Extreme close-up | `extreme_close_up` | one part (eyes, mouth) filling the frame |
 
-Buttons are toggles — press again to release.
+**Angle** (7 choices)
+
+| Button | Tag | Description |
+|--------|------|------|
+| From above | `from_above` | looking down |
+| From below | `from_below` | looking up |
+| Side | `from_side` | straight from the side |
+| Behind | `from_behind` | from the back |
+| Dutch | `dutch_angle` | a tilted camera for tension |
+| Aerial | `aerial_view` | straight down, as if from the air |
+| Worm's eye | `worm_eye_view` | from the ground, looking steeply up |
+
+The buttons toggle: press again to clear.
 
 ---
 
@@ -166,158 +171,185 @@ Buttons are toggles — press again to release.
 
 ![Pro mode](../screenshots/invoke_07_pro.png)
 
-Switch using the `Light / Pro` toggle at the top-left. Pro mode bypasses the Light inputs entirely and gives you direct control over the prompt.
+Switch with the `Light / Pro` toggle at the top left. It bypasses the Light inputs and lets you control the prompt directly.
 
 ---
 
 ### Character Tags
 
-Tags prepended to every Spirit's prompt. Use these when you want to lock in a specific character or appearance.
+Tags put at the front of every Spirit's prompt. Use them to hold a particular character or look.
 
 ```
-Example: 1girl, blue_eyes, long_hair, school_uniform
+e.g. 1girl, blue_eyes, long_hair, school_uniform
 ```
 
 ---
 
-### Today's Theme → Tag Generation
+### Today's Topic → Tag Generation
 
-Write a free-text theme for today, then press the **🔮 Generate Tags** button. Ollama converts it into Danbooru tags and a natural language description.
+Write a topic in free text and press **🔮 Generate Tags**: Ollama turns it into Danbooru tags and a natural-language description.
 
 ```
-Theme: "a girl reading in a ruined library"
+Topic:  "a girl reading in a ruined library"
    ↓ Generate Tags
-Tags:  ruins, library, 1girl, reading, book, dust, soft_light
-Desc:  "A girl quietly reading in a ruined library, shafts of light through broken windows"
+Tags:   ruins, library, 1girl, reading, book, dust, soft_light
+Text:   "A girl quietly reading in a ruined library, shafts of light through broken windows"
 ```
 
-The result is automatically populated into the prompt fields below. You can edit it further by hand.
+The result goes straight into the prompt boxes below, where you can edit it.
+
+---
+
+### Creative Hints (per category)
+
+Optional boxes for 👤 character (hair, eyes, outfit), 🌄 background / scene, 🎒 props & accessories,
+🏃 action / pose, 🌀 mood / atmosphere and 📷 camera / composition. Type tags or words; tags are suggested
+as you type. They are hints the Spirits work in, not hard locks.
 
 ---
 
 ### Direct Prompt Editing
 
-Edit the positive and negative prompts directly. These act as a **shared base** for all five Spirits — each Spirit then adds its own personality on top.
+Type the positive and negative prompts yourself. They are the **shared base** for every enabled Spirit; each Spirit adds its own personality on top.
 
 ---
 
 ### Per-Spirit Seeds
 
-Fix a seed for any individual Spirit. Leave blank for random. Handy when you want to regenerate *one* seed with just a small variation.
+Fix a seed per Spirit. Empty means random. Handy for "the same seed, a little different".
 
 ---
 
 ## Common Settings
 
-These settings are always visible regardless of mode.
+Shown in both Light and Pro mode.
 
 ### Prompt Format
 
-| Option | Output |
-|--------|--------|
-| **DB + Text** (default) | Both Danbooru tags and an English scene description |
-| **Text only** | Natural language only — suited for FLUX, Anima-family models |
-| **DB only** | Danbooru tags only — suited for SD 1.5 / SDXL / Pony-family models |
+| Choice | What it writes |
+|--------|------|
+| **DB+NL** (default) | Danbooru tags and an English scene description |
+| **NL only** | natural language only (suits FLUX and Anima-family models) |
+| **DB only** | Danbooru tags only (suits SD 1.5 / SDXL / Pony) |
 
 ### Workflow
 
-Select a ComfyUI workflow (required). The Invoke button stays disabled until one is chosen.
+Pick a ComfyUI workflow (required). The Summon button stays disabled until you do.
 
 ### Spirit Selection
 
-Enable or disable any of the five Spirits individually. At least one must be active. Use this to compare specific Spirits side-by-side.
+Switch each of the six Spirits on or off; at least one must be on. Narrow it down to compare particular Spirits. **愁 (Poet)** starts on as well — turn it off when you do not want the cinematic melancholy.
+
+---
+
+### Echoes of Resonance
+
+Below Camera Work there is a **🌟 Echoes of Resonance** toggle.
+
+Turned on, it takes the pictures you rated 4★ or more, computes the centroid of their embeddings, and injects the 20 Danbooru tags closest to your taste into the Spirits as "character_hints". The more you use the collection, the more quietly the seeds lean toward what you like.
+
+| Shown | Meaning |
+|---|---|
+| 🌟 toggle (gray) | Resonance off |
+| 🌟 toggle (purple) | Resonance on — the top 5 resonance tags are shown |
+| "Rate 4★+ images to activate" | no picture rated 4★ or more yet (it falls back silently) |
+
+> **How it works**: the embeddings of pictures with star_rating ≥ 4 are combined with weights 4★ × 1.0 and 5★ × 2.0 and L2-normalized, and the WD14 vocabulary is searched by meaning from that centroid. The more pictures you have rated 4★ or more, the sharper the centroid.
 
 ---
 
 ## Invoking
 
-Once everything is set, press the **Invoke** button.
+When everything is set, press **Summon**.
 
-![Session in progress](../screenshots/invoke_09_session.png)
+![Summoning](../screenshots/invoke_09_session.png)
 
 ### Status Flow
 
-Each Spirit card progresses through the following stages:
+Each Spirit card moves through:
 
 ```
-Waiting  →  Generating prompt...  →  Generating image...  →  Analyzing tags...  →  Done
+Waiting  →  Writing prompt...  →  Generating image...  →  Reading tags...  →  Done
 ```
 
-The session is complete when every Spirit reaches **Done** or **Error**.
+The session is complete when every Spirit is "Done" or "Error".
 
 ### Spirit Monologue
 
 ![Monologue](../screenshots/invoke_10_monologue.png)
 
-Once prompt generation finishes, each Spirit's **inner monologue** appears on its card. Text is generated in Japanese or English based on your UI language setting. Each Spirit has its own distinct text animation.
+When its prompt is written, each Spirit's **inner monologue** appears on its card, in Japanese or English to match the UI language. Each Spirit types it out in its own way.
 
 | Spirit | Animation |
-|--------|-----------|
-| Mirror | Smooth, steady reveal at a calm pace |
-| Counter | Erratic speed, characters jitter small |
-| Wander | Normal speed with occasional single-character substitutions |
-| Surge | Chaotic speed swings; dakuten and composite characters bleed in before resolving correctly |
-| Vantage | Fade-in, slowly materializing over 700 ms |
+|-----------|------|
+| 映 Mirror | appears slowly, at a steady pace |
+| 逆 Counter | an unsteady pace, with small jitters on letters |
+| 漂 Wander | normal pace; now and then one letter glitches into another |
+| 奔 Surge | chaotic pace; combining marks appear and then settle into the right letters |
+| 瞰 Vantage | fades in over 700 ms |
+| 愁 Poet | slow and steady, with an occasional long pause |
 
 ### Alignment Score
 
-After image generation, Ollama rates how closely the image matches your original intent on a 0–100% scale. The score appears as a badge in the top-right corner of each card.
+After the image is drawn, Ollama scores how well it matches your intent, 0–100%. The score is the badge at the top right of the card.
 
 ---
 
 ## Canceling
 
-While generation is in progress (the button reads **Cancel**), you can stop the session at any time.
+While it is running (**while the Summon button has turned into Cancel**), you can stop the session at any time.
 
 Pressing **Cancel**:
-- Interrupts all in-progress jobs
-- Marks any Spirit not yet at **Done** as Error
-- Keeps the results of any already-completed Spirits intact
+- stops every running job
+- marks Spirits not yet "Done" as errors
+- keeps the results of Spirits that are already "Done"
 
 ---
 
 ## What to Do After
 
-When a Spirit reaches **Done**, three buttons appear at the bottom of its card.
+When a Spirit is "Done", three buttons appear at the bottom of its card.
 
-![Post-completion actions](../screenshots/invoke_11_done.png)
+![After completion](../screenshots/invoke_11_done.png)
 
 ### Respin
 
-Regenerates that Spirit **only**. The axis decomposition is not re-run — a new prompt is built from the same axis snapshot. Other Spirits are unaffected.
+Generates **only that Spirit** again. The axes are not decomposed again; a new prompt is written from the same axis snapshot. The other Spirits' results are untouched.
 
 ### ⭐ Adopt
 
-Takes the generated image into your collection. Adoption saves full genesis metadata alongside the image: which Spirit was used, session info, the axis snapshot, sibling Spirit image hashes, respin count, and more.
+Brings the picture into your collection, with its genesis metadata: the Spirit, the session, the axis snapshot, the sibling Spirits' image hashes, the number of respins and so on.
 
-### Send to Refine
+### To Refine
 
-Transfers that Spirit's prompts (positive and negative) to the Prompt Alchemy Studio for a full-parameter generation run.
+Hands that Spirit's prompt (positive and negative) to the forging studio, for a full-parameter generation.
 
 ---
 
 ## Daily Oracle
 
-![Daily Oracle](../screenshots/invoke_12_oracle.png)
+![Today's Vision](../screenshots/invoke_12_oracle.png)
 
-The top of the right pane shows **Today's Vision** — five seeds generated overnight by the **Daily Oracle**, which runs automatically each day at midnight.
+The top of the right pane shows **Today's Vision**: seeds from all six Spirits, grown by the **Daily Oracle**, which runs on its own every night.
 
-- Off by default; enable it in the Admin panel to activate
-- Shows a date label and five thumbnails
-- Click any image to navigate from the detail view into the Prompt Alchemy Studio
-- A fresh set of seeds is waiting for you every morning, even if you never invoke manually
+- It is off by default; turn it on in the admin screen
+- A date label and a thumbnail per Spirit (up to six)
+- Click a picture to go from its detail view to the forging studio
+- New seeds are waiting every morning, without invoking anything yourself
 
 ---
 
 ## Choosing the Right Spirit
 
-| Goal | Recommended Spirit(s) |
-|------|-----------------------|
-| Get an image as close to your vision as possible | **Mirror** only |
-| See both your intent and its opposite side-by-side | **Mirror** + **Counter** |
-| Add an unexpected guest element | **Wander** |
-| Try something that might completely surprise you | **Surge** |
-| Hand full creative control to the AI | **Vantage** only |
-| Compare all interpretations at once | All Spirits enabled (default) |
+| You want | Try |
+|---|---|
+| exactly the picture you have in mind | enable **映 Mirror** only |
+| the opposite of the same intent, side by side | **映** and **逆** together |
+| a surprising guest element | add **漂 Wander** |
+| something completely off the rails | enable **奔 Surge** |
+| to hand it all to the AI and be surprised | invoke with **瞰 Vantage** alone |
+| a nostalgic, filmic look | enable **愁 Poet** only |
+| seeds that lean toward your own taste | turn on **Echoes of Resonance** |
+| every pattern, to compare | all Spirits on (how the panel starts) |
 
-> 📖 For the technical details behind how Invoke works, see the Technical Reference (coming soon).
+> 📖 How it works: [Technical Reference (Japanese)](../tech/invoke.ja.md)

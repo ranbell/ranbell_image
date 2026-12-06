@@ -6,7 +6,7 @@
 
 **ローカル AI 画像スタジオ — 意味で探し、感覚で錬成する。**
 
-[![Version](https://img.shields.io/badge/version-0.5.0-blue)](https://github.com/ranbell/ranbell_image/releases)
+[![Version](https://img.shields.io/badge/version-0.6.0-blue)](https://github.com/ranbell/ranbell_image/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker)](docker-compose.yml)
 [![ghcr.io](https://img.shields.io/badge/ghcr.io-ranbell%2Franbell--image-blue?logo=github)](https://github.com/ranbell/ranbell_image/pkgs/container/ranbell-image-backend)
@@ -18,6 +18,23 @@
 **English version → [README.md](README.md)**
 
 </div>
+
+## 機能一覧
+
+画像を探す、新しく作る、好みをモデルに覚えさせる。その一連を1つのスタジオで、すべて手元のマシンの中で行えます。
+
+| | 機能 | できること |
+|---|---|---|
+| 🎬 | [**Muse**](#-muse--会話しながら一枚を撮る) | キャストと会話しながら一枚を撮る。ボードで確かめて、本番を撮る |
+| 🔍 | [**探索**](#-探索--なんとなくの雰囲気で検索) | 意味・キーワード・タグ・色を組み合わせてギャラリーを探す |
+| ⚗️ | [**錬成**](#-錬成--プロンプト錬金術スタジオ) | 1〜6枚の参照画像からプロンプトを錬成し、ComfyUI に送る |
+| 召 | [**Invoke**](#召-invoke--無から種を召喚する) | 最大6つの精霊が、雰囲気・色・おおまかな意図から、プロンプトの種を並行して育てる |
+| ✨ | [**インスパイア**](#-インスパイア--9-つの探索モード) | 9つのモードでコレクションを巡り、ブレストの相手もする |
+| 📊 | [**アナライズ**](#-アナライズ--コレクション全体を俯瞰する) | 意味の地図・色空間・タグのネットワークで、コレクション全体を見る |
+| 🧪 | [**LoRA**](#-lora--自分の画風やキャラクターをモデルに覚えさせる) | 選んだ画像をデータセットにし、隣のコンテナで学習し、epoch を同じシードで比べる |
+| 🎛️ | [**コントロールルーム**](#-コントロールルーム--すべてのジョブの指令センター) | すべてのジョブを1つの列で管理。一時停止・並び替え・GPU の様子 |
+
+**目次:** [ドキュメント](#ドキュメント) ・ [システム要件](#システム要件-system-requirements) ・ [クイックスタート](#クイックスタート) ・ [開発](#開発) ・ [アーキテクチャ](#アーキテクチャ) ・ [ライセンス](#ライセンス)
 
 ---
 
@@ -87,22 +104,25 @@ Ranbell Image は**完全ローカル動作**のアプリケーションです�
 
 ### ⚗️ 錬成 — プロンプト錬金術スタジオ
 
-参照画像を 1〜6 枚選び、影響度ウェイトを設定して短い指示を書くだけで、VLM が意図通りにプロンプトを生成します。
+参照画像を 1〜6 枚選び、影響度ウェイトを設定して短い指示を書くだけで、使うモデルに合わせたプロンプトを書き、そのまま ComfyUI に送れます。
 
-**例：** キャラクター画像を 2 枚ピン留めして 70% / 30% に設定し、*「ウサ耳をつけてサマードレスにして」* と書くだけ。WD14 がウェイトに比例して各画像から視覚的な語彙を抽出し、矛盾（例: 髪色）を高ウェイト画像優先で解決して、Ollama が正確なプロンプトを合成します。
+**例：** キャラクター画像を 2 枚ピン留めして 70% / 30% に設定し、*「ウサ耳をつけてサマードレスにして」* と書くだけ。Krea 2 なら、画像を1枚ずつ **設計図** に読み、重いほうから人物を、軽いほうからは特徴を重みの割合で混ぜて、設計図からプロンプトを書きます。タグで学習したモデルなら、WD14 がウェイトに比例して各画像から語彙を取り出し、矛盾（例: 髪色）を重いほう優先で解決します。
 
 モデルに合わせた出力スタイルを選択できます：
 
 | スタイル | 向いているモデル | 出力の形 |
 |---|---|---|
-| **natural** | FLUX、Anima など新世代 | タグ + 散文の 2ブロック |
-| **danbooru** | SD 系タグ学習モデル | カンマ区切りタグのみ |
-| **detailed** | 構造化プロンプト向け | 8セクションの詳細記述 |
+| **自然文** | Anima など | タグの行 + ビジュアルスクリプト（タグを織り込んだ文章） |
+| **Danbooruタグ** | SD 系タグ学習モデル | カンマ区切りタグのみ |
+| **詳細構造** | Krea 2 | 設計図から書くビジュアルスクリプト |
+| **MOSS-Image** | MOSS-Image | キャプション、レイアウト（JSON の箱）、その並び順のタグのどれか |
 
-- **ウェイト対応 WD14 注入** — 全スタイルでタグ予算と矛盾解決がウェイトを反映
-- ComfyUI ワンクリック送信（ワークフローへのプロンプト注入を自動化）
-- ストリーミング出力（生成過程のトークンをリアルタイムで表示）
-- 適合度スコアリング（VLM が画像とプロンプトの一致度を 0〜100% で評価）
+- **設計図を操れる**（Krea 2 / MOSS）—— 箱を手で直す、1行で頼む（「夜にして」）、光・カメラ・瞬間・世界の演出案から選ぶ。変えたくないものは固定。書き直しは画像を読み直しません
+- **演出と小道具** —— 参照どおりのポーズ、動きの途中、作り直しを選べ、小道具はそのまま・シンプル化・精緻化から選べます
+- **最後の見直し** —— 書く前に、参照画像とすべての変更の台帳を見て、1枚の筋の通った絵にまとめ直します
+- **描いた絵を読み返し**、設計図と箱ごとに照らし合わせます。抜けたものは「これを強調して再生成」
+- ComfyUI へのワンクリック送信、ストリーミング表示、ブラウザを再読み込みしても続く錬成
+- Ollama（専用のモデル設定）でも、外部の OpenAI 互換サーバーでも動きます
 
 > 📖 [クリエイターガイド — プロンプト錬成](docs/guide/prompt-alchemy.ja.md) · [技術リファレンス](docs/tech/prompt-alchemy.ja.md)
 
@@ -113,7 +133,7 @@ Ranbell Image は**完全ローカル動作**のアプリケーションです�
 
 ### 召 Invoke — 無から種を召喚する
 
-5つのスピリットが、あなたの雰囲気・色・ざっくりしたイメージを受け取り、それぞれの哲学で5通りの種（プロンプト + 画像）を**並列で**生み出します。どれかを採用して本生成へ送るか、再振りするか——選択はあなたの手に。
+最大6つのスピリットが、あなたの雰囲気・色・ざっくりしたイメージを受け取り、それぞれの哲学で種（プロンプト + 画像）を**並列で**生み出します。どれかを採用して本生成へ送るか、再振りするか——選択はあなたの手に。
 
 <!-- スクリーンショット: Invoke パネル（スピリットカード群） -->
 ![Invoke パネル](docs/screenshots/JA_invoke_panel.png)
@@ -125,13 +145,14 @@ Ranbell Image は**完全ローカル動作**のアプリケーションです�
 | **漂** | Wander — Stranger | 珍しいゲスト要素を自然に織り込む |
 | **奔** | Surge — Lunatic | 不可能を受け入れる。低共起タグで予測不能な結果を追求 |
 | **瞰** | Vantage — Oracle | 完全な創作の自由。印象に残る結果を最優先 |
+| **愁** | Poet — Sorrow | シネマティックな哀愁に全振り。フィルムグレイン・くすんだ色・郷愁の光 |
 
 - **ライトモード**: 絵文字 39 種・4軸ムードスライダー（暖冷/静動/密疎/具抽）・カラーパレット・人物指定
 - **プロモード**: プロンプト直接編集・お題→タグ変換・スピリット別シード指定
 - **リアルタイム進行**: SSE ストリーミングでプロンプト生成 → 画像生成 → 評価を即時反映
 - **採用 / 再振り / 本生成へ**: 気に入った種をコレクションに取り込むか、もう一度振り直すか選択
 
-> 📖 [クリエイターガイド — 召喚](docs/guide/invoke.ja.md)
+> 📖 [クリエイターガイド — 召喚](docs/guide/invoke.ja.md) ・ [技術リファレンス](docs/tech/invoke.ja.md)
 
 ---
 
@@ -174,14 +195,43 @@ Ranbell Image は**完全ローカル動作**のアプリケーションです�
 ![Analyzer-3](docs/screenshots/06_03_analyzer.png)
 ---
 
+### 🧪 LoRA — 自分の画風やキャラクターをモデルに覚えさせる
+
+覚えさせたいものが共通している画像を選ぶと、Ranbell Image が学習用のデータセットに仕立てます。VLM が1枚ずつキャプションを書き、LoRA に覚えさせたいものは言葉から抜き取ります。**キャプションに書かれなかったものを、トリガーワードが覚えます。** 学習は ranbell の外の学習コンテナで行い、出来た LoRA は比較シートで描き比べます。
+
+```
+ギャラリー ─▶ バケット ─▶ キャプション ─▶ 学習前診断 ─▶ 書き出し ─▶ 学習 ─▶ 比較 ─▶ 公開
+  (選ぶ)      (溜める)     (VLM が自動)   (焼き付き予報)  (フォルダ)  (musubi)  (シート)  (任意)
+```
+
+- **キャプションは自動** — VLM が見えるものをすべて（カメラの位置も）書き、学習対象（画風の塗り方、キャラの髪や目など）は意味で抜き取ります。どの行も手で直せて、抜き取りで消えた言葉は全文に印が付きます
+- **学習の前に診断** — ほとんどの画像に写っているのにキャプションに書かれていないもの、トリガーが覚えそうな光・色の言葉、撮り方の偏り、同じ画像の重複を予報します
+- **きれいなデータセット** — プロンプト・ワークフロー・EXIF を含まない PNG、画像ごとのキャプション、`meta.json`。どの学習器でも読めます
+- **学習は ranbell の外で** — [external/musubi](external/musubi/README.ja.md) が kohya-ss/musubi-tuner で Krea 2 の LoRA を 16 GB のカードで学習します。始める前に ComfyUI と Ollama のメモリを空け、epoch ごとの進み具合を出します
+- **比較シート** — シードを固定して、行に LoRA、列に strength（0 は素のモデル）。シートを並べて比べ、4枚まで同じ場所を拡大し、表を PNG で保存できます
+
+**使ってみて便利なところ**
+
+- **学習の前に、トリガーが何を覚えるかが分かります。** キャプションから消えた言葉を、光・色の言葉も含めて数えます。「明るくする」「正面から描く」を覚えそうな LoRA に、5時間後ではなく、学習の前に数字で気づけます
+- **抜き取りすぎた言葉を書き戻せます。** 全文には消えた言葉に印が付き、書き戻すと印が消えます
+- **学習対象を変えても、描写し直さずに済みます。** VLM の描写は残してあるので、学習対象を変えたら抜き取りだけをやり直します
+- **素のモデルと見比べながら選べます。** 0 の列は1枚だけ描いて共有し、シートは strength の列をそろえて並べられ、4枚を同じ場所で拡大できます。epoch 10 と 20 の違いが一目で分かります
+- **スタジオの中で完結します。** 画像はギャラリーから選び、比較シートの絵もギャラリーに戻ります。キャプション処理は描画中は待ち、比較シートも同じジョブの列で描き、大きさに上限があるので、シートがカードを落とすことはありません
+
+[LoRA の作り方 →](docs/guide/lora.ja.md) ・ [仕組み →](docs/tech/lora.ja.md)
+
+<!-- スクリーンショット: JA_lora_01_bucket.png, JA_lora_04_sheet.png（docs/guide/lora.ja.md を参照） -->
+
+---
+
 ### 🎛️ コントロールルーム — すべてのジョブの指令センター
 
 `/` キーまたは上部ボタンでコントロールルームを開きます。
 
-スキャン・埋め込み生成・プロンプト錬成・画像生成のすべてがジョブとして管理されます。
+スキャン・タグ付け・埋め込み生成・プロンプト錬成・画像生成・適合度評価・LoRA のキャプション作成のすべてがジョブとして管理されます。
 
 - 個々のジョブのキャンセル・一時停止・再開・並び替え
-- レーン単位の一時停止（SYNC / EMBED / EVAL / GEN）
+- レーン単位の一時停止 —— PROMPT・GENERATION・TAGGING・EMBEDDING・ALIGNMENT。TAGGING は CPU だけで動くので、GPU が使用中でも止まりません。スキャンや書き出し（SYNC）はジョブの一覧に出ます
 - ISA-101 スタイルのステータスランプ（Qdrant・Ollama・ComfyUI・GPU）
 - 全ジョブ履歴を一元管理
 
@@ -196,10 +246,10 @@ Ranbell Image は**完全ローカル動作**のアプリケーションです�
 | 機能 | 使い方を知りたい | 仕組みを深く知りたい |
 |---|---|---|
 | **Muse（会話で撮る）** | [クリエイターガイド →](docs/guide/muse.ja.md) | [技術リファレンス →](docs/tech/muse.ja.md) |
-| **召喚（Invoke）** | [クリエイターガイド →](docs/guide/invoke.ja.md) | 近日公開 |
+| **召喚（Invoke）** | [クリエイターガイド →](docs/guide/invoke.ja.md) | [技術リファレンス →](docs/tech/invoke.ja.md) |
 | **インスパイア & ブレスト** | [クリエイターガイド →](docs/guide/inspire-brainstorm.ja.md) | [技術リファレンス →](docs/tech/inspire-brainstorm.ja.md) |
 | **プロンプト錬成** | [クリエイターガイド →](docs/guide/prompt-alchemy.ja.md) | [技術リファレンス →](docs/tech/prompt-alchemy.ja.md) |
-| **LoRA バケット** | [LoRA の作り方 →](docs/guide/lora.ja.md) | [学習コンテナ（external/musubi）→](external/musubi/README.ja.md) |
+| **LoRA** | [LoRA の作り方 →](docs/guide/lora.ja.md) ・ [学習コンテナ →](external/musubi/README.ja.md) | [技術リファレンス →](docs/tech/lora.ja.md) |
 
 **クリエイターガイド** は、各モードの使い方・使い分け・入出力の関係を図解で説明します。実装の詳細には踏み込みません。
 
@@ -257,6 +307,19 @@ Ranbell Image は**完全ローカル動作**のアプリケーションです�
 
 **画像モデル（ワークフロー）** — ComfyUI の API 形式 json を `/mnt/comfy/workflows`（`COMFYUI_WORKFLOWS_DIR`）に置いてください。ファイル名に `krea` が入っていれば Krea2 系として自動で見分け、**step 数と negative prompt の要不要を切り替えます**（Anima 系 20/30 step・negative あり／Krea2 系 4/8 step・negative なし）。cfg と解像度は、**どちらの系統でもワークフローに焼き込まれた値をそのまま使います。**
 
+### 🧪 LoRA を学習する場合（任意）
+
+画像を集めてキャプションを付けるまでは、上のサービスだけで使えます。**VLM は画像を読めるモデルにしてください。** 学習は [external/musubi](external/musubi/README.ja.md) で行います。
+
+| | 必要なもの |
+|---|---|
+| **GPU** | VRAM 16 GB（実測 RTX 4060 Ti 16 GB で、1024 px のとき1 step 約15秒） |
+| **メモリ** | 64 GB 推奨（モデルの一部を CPU 側に退避するため） |
+| **ディスク** | Krea 2 Raw（bf16、約26 GB）・テキストエンコーダ（約8.9 GB）・VAE で約40 GB。ほかに保存する epoch ごとに約0.5 GB |
+| **時間** | 画像の枚数 × epoch × 約15秒。45枚 × 30 epoch で約5時間半 |
+
+学習は画像生成と同じカードを使います。**学習中はコントロールルームで GENERATION レーンを一時停止してください。**
+
 ---
 
 ## クイックスタート
@@ -285,6 +348,8 @@ docker compose up -d --build
 ```
 
 ブラウザで **http://localhost:3100** を開きます。
+
+**LoRA 学習を使う場合（任意）:** override で書き込み可のフォルダを `/mnt/lora_export` にマウントします。詳しくは [LoRA 学習を使う場合](INSTALLATION.ja.md#8-lora-学習を使う場合任意) を参照してください。
 
 **初回起動後:** アプリが自動でセットアップ状態を確認し、未設定の項目があれば **管理 → 診断** タブを自動で開きます（WD14 モデル・Ollama 接続・INVOKE Vocab・ComfyUI ワークフローを確認）。案内に従って必要な設定を行ったあと、ヘッダーの **SCAN** ボタンをクリックし、**Admin** パネルから AI バックフィルを実行してください。詳細は [INSTALLATION.ja.md](INSTALLATION.ja.md) を参照してください。
 
@@ -317,6 +382,8 @@ scripts/check.sh                      # lint + test + build。scripts/check.sh a
 
 **[UMAP](https://umap-learn.readthedocs.io/)** — 768 次元の埋め込みを操作可能な 2D マップに変換する技術は、本当に驚異的です。
 
+**[musubi-tuner — kohya-ss](https://github.com/kohya-ss/musubi-tuner)** — LoRA 学習を支える学習器です。fp8 とブロックの退避で、Krea 2 の LoRA を 16 GB のカードで学習できます。素直なデータセット形式のおかげで、ranbell はフォルダを渡すだけで済み、学習そのものに踏み込まずにいられます。
+
 ---
 
 ## アーキテクチャ
@@ -345,6 +412,7 @@ graph LR
         GEN_L["GEN"]
         PROMPT_L["PROMPT"]
         EVAL_L["EVAL"]
+        TAG_L["TAGGING<br/>(CPU)"]
     end
 
     subgraph INF ["Local Inference"]
@@ -362,21 +430,23 @@ graph LR
         IMG[("'images'<br/>768d + 256d + 3d")]
         ALN[("'alignment'")]
         CFG[("'app_config'")]
+        REST[("muse_* · lora_* ·<br/>character_* · …")]
     end
 
     User -->|"clicks"| UI
     UI & IP & INV & MUSE -- "REST /api" --> API
     API -- "SSE /api/jobs/stream" --> UI
     API -- "spooler.submit()" --> Spl
-    Spl --> SYNC & EMBED & GEN_L & PROMPT_L & EVAL_L
+    Spl --> SYNC & EMBED & GEN_L & PROMPT_L & EVAL_L & TAG_L
     SYNC --> QC
-    EMBED --> EMB & WD14_N & LAB_N
+    EMBED --> EMB
+    TAG_L --> WD14_N & LAB_N
     GEN_L -- "POST /prompt" --> COMFY_N
     PROMPT_L & EVAL_L --> VLM_N
     EMB & WD14_N & LAB_N & UMAP_N --> QC
     VLM_N --> QC
     COMFY_N -.->|"generated image → SYNC"| SYNC
-    QC --> IMG & ALN & CFG
+    QC --> IMG & ALN & CFG & REST
 
     classDef fe fill:#dbeafe,stroke:#3b82f6,color:#1e3a8a
     classDef api fill:#dcfce7,stroke:#16a34a,color:#14532d
@@ -386,13 +456,13 @@ graph LR
     classDef gen fill:#ffedd5,stroke:#c2410c,color:#7c2d12
     classDef db fill:#f0fdf4,stroke:#15803d,color:#14532d
 
-    class UI,IP,INV fe
+    class UI,IP,INV,MUSE fe
     class API api
     class Spl spooler
-    class SYNC,EMBED,GEN_L,PROMPT_L,EVAL_L lane
+    class SYNC,EMBED,GEN_L,PROMPT_L,EVAL_L,TAG_L lane
     class EMB,VLM_N,WD14_N,LAB_N,UMAP_N infer
     class COMFY_N gen
-    class QC,IMG,ALN,CFG db
+    class QC,IMG,ALN,CFG,REST db
 ```
 
 ### ジョブ管理
@@ -412,9 +482,10 @@ graph TD
         gw["GEN"]
         pw["PROMPT"]
         ev["EVAL"]
+        tw["TAGGING<br/>(CPU, never paused)"]
     end
 
-    PQ --> sw & ew & gw & pw & ev
+    PQ --> sw & ew & gw & pw & ev & tw
     gw & ew -->|"async with semaphore"| GPU
     AP -.->|"Tier 1 · pause when GEN / PROMPT active"| ew
     AP -.->|"Tier 1+2 · pause when GEN / PROMPT / EMBED active"| ev
@@ -423,7 +494,7 @@ graph TD
     classDef spooler fill:#faf5ff,stroke:#7c3aed,color:#581c87
     classDef gpu fill:#fef3c7,stroke:#d97706,color:#78350f
 
-    class sw,ew,gw,pw,ev worker
+    class sw,ew,gw,pw,ev,tw worker
     class PQ,AP spooler
     class GPU gpu
 ```

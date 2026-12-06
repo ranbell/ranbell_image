@@ -289,7 +289,7 @@ async def lifespan(app: FastAPI):
     await ollama.close()
 
 
-app = FastAPI(title="Ranbell Image", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="Ranbell Image", version="0.6.0", lifespan=lifespan)
 
 @app.exception_handler(NotAPictureId)
 async def _not_a_picture_id(request: Request, exc: NotAPictureId):

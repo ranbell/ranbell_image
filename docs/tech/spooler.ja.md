@@ -8,17 +8,18 @@
 
 ## 概要: なぜカスタムスケジューラーが必要なのか
 
-Ranbell Image は 5 種類のバックグラウンド処理を行います:
+Ranbell Image は 6 種類のバックグラウンド処理を行います（`JobLane`、`backend/app/spooler/models.py`）:
 
-| レーン | ワイヤ名 | 処理内容 |
-|---|---|---|
-| **SYNC** | `sync` | ディレクトリをスキャンし、新規/削除画像を検出して Qdrant に書き込む |
-| **EMBED** | `embed` | Ollama 経由でベクター埋め込みを生成する。WD14 タガーを実行する |
-| **EVAL** | `eval` | 適合度スコアリング — VLM が生成画像とプロンプトの一致度を評価する |
-| **GEN** | `gen` | ComfyUI にプロンプトを送信し、完成した画像をポーリングする |
-| **PROMPT** | `prompt` | プロンプト錬成 — VLM が参照画像からプロンプトを合成する |
+| レーン | ワイヤ名 | コントロールルームの表示 | 処理内容 |
+|---|---|---|---|
+| **SYNC** | `sync` | （ジョブの一覧のみ） | ディレクトリをスキャンし、新規/削除画像を検出して Qdrant に書き込む。LoRA データセットの書き出し |
+| **TAGGING** | `tagging` | TAGGING | WD14 タグ付けと色の抽出。CPU だけで動き、自動ポーズの対象にならない（2026-07 追加、末尾の節を参照） |
+| **EMBED** | `embed` | EMBEDDING | Ollama 経由でベクター埋め込みを生成する |
+| **EVAL** | `eval` | ALIGNMENT | 適合度スコアリング — VLM が生成画像とプロンプトの一致度を評価する。LoRA のキャプション作成 |
+| **GEN** | `gen` | GENERATION | ComfyUI にプロンプトを送信し、完成した画像をポーリングする。LoRA 比較シートの描画 |
+| **PROMPT** | `prompt` | PROMPT | プロンプト錬成 — VLM が参照画像からプロンプトを合成する |
 
-この 5 つのレーンは **GPU** と **Ollama 推論** という 2 つの共有ボトルネックを奪い合います。調整なしに実行すると、GPU の枯渇、キューの逆転、レイテンシのスパイクが発生します。
+GPU を使う 5 つのレーンは **GPU** と **Ollama 推論** という 2 つの共有ボトルネックを奪い合います。調整なしに実行すると、GPU の枯渇、キューの逆転、レイテンシのスパイクが発生します。
 
 Celery や RQ、asyncio.Queue のようなシンプルなタスクキューはこれらの制約を個別には扱えますが、すべてを同時には扱えません。スプーラーは以下を実現するために設計されました:
 
@@ -349,6 +350,121 @@ def submit(self, lane, title, func, meta=None, *, priority=0, **kwargs) -> str:
 ```
 
 **held_jobs の仕組み**: ジョブがデキューされたがポーズゲートで待機している場合、`_held_jobs[lane]` がそれを追跡します。これにより `cancel()` はゲートで詰まっているジョブを見つけて終了させることができます — キューから取り出されているが、まだ実行が始まっていない状態のジョブです。
+
+---
+
+## ワーカーループ
+
+スケジューラーの心臓部です。レーンごとにワーカーのコルーチンがちょうど1つあり、無限ループで動きます。
+
+```python
+async def _worker(self, lane: JobLane) -> None:
+    while True:
+        # 1. Sleep until there is work to do
+        await self._lane_work_ev[lane].wait()
+
+        queue = self._lane_queues[lane]
+        if not queue:
+            self._lane_work_ev[lane].clear()
+            continue
+
+        # 2. Dequeue the highest-priority job (front of list)
+        job_id = queue.pop(0)
+        if not queue:
+            self._lane_work_ev[lane].clear()
+
+        job = self._registry.get(job_id)
+        if job is None or job.state in (CANCELLED, CANCELLING):
+            continue   # job was cancelled while queued — skip it
+
+        # 3. Pause gate — hold here if the lane is paused
+        self._held_jobs[lane] = job
+        await self._lane_events[lane].wait()
+        self._held_jobs[lane] = None
+
+        if job.state in (CANCELLED, CANCELLING):
+            continue   # job was cancelled while held at the gate
+
+        # 4. Create per-job pause event (initially "set" = not paused)
+        job_pause_ev = asyncio.Event()
+        job_pause_ev.set()
+        self._job_pause_events[job.id] = job_pause_ev
+
+        # 5. Transition to RUNNING
+        job.state = JobState.RUNNING
+        job.started_at = time.time()
+        self._push_event("job_updated", job)
+
+        # 6. Wire up the CancelToken with pause callbacks
+        reporter = ProgressReporter(job, self._push_event)
+        cancel_token = CancelToken(job._cancel_event, job._cancel_handlers)
+        cancel_token._lane_event  = self._lane_events[lane]
+        cancel_token._pause_event = job_pause_ev
+        cancel_token._on_pause  = lambda: (set job.state=PAUSED, push event)
+        cancel_token._on_resume = lambda: (set job.state=RUNNING, push event)
+
+        # 7. Execute the runner inside the resource semaphore
+        try:
+            result = await run_with_resource(job, resources, lane_resource, _run)
+            job.state = SUCCEEDED
+            job.result = result
+            job.progress = 1.0
+        except JobCancelled:
+            job.state = CANCELLED
+        except ResourceUnreachable as exc:
+            job.state = FAILED
+            job.error = str(exc)
+        except asyncio.CancelledError:
+            job.state = CANCELLED
+        except Exception as exc:
+            job.state = FAILED
+            job.error = str(exc)
+        finally:
+            self._job_pause_events.pop(job.id, None)
+
+        # 8. Finalize
+        job.finished_at = time.time()
+        self._push_event("job_finished", job)
+        self._move_to_history(job)
+        # Recompute auto-pause state
+        if lane in _PRIORITY_TRIGGER_LANES:
+            self._check_auto_resume()
+        elif lane == JobLane.EMBEDDING:
+            self._check_eval_pause()
+```
+
+**1つのジョブを追いかけると:**
+
+```
+  work_ev.wait() --blocked--+
+                             | submit() calls work_ev.set()
+  <-------------- wakes -----+
+  pop job from queue
+  job.state == QUEUED -> proceed
+
+  -- PAUSE GATE ----------------------------------
+  held_jobs[lane] = job
+  lane_events[lane].wait()  <-- may block here if lane is paused
+                              (another task can cancel the job here
+                               via cancel() -> we check state after unblocking)
+  held_jobs[lane] = None
+  ------------------------------------------------
+
+  job.state = RUNNING
+
+  runner(reporter, cancel, **kwargs)
+    +-- reporter.update(0.1, "processing")  -> push job_updated (throttled)
+    +-- cancel.raise_if_set()               -> if cancel requested -> JobCancelled
+    +-- cancel.pause_checkpoint()           -> if paused -> suspend here
+    +-- return result
+
+  job.state = SUCCEEDED
+  push job_finished
+  move to history deque (appendleft -> LIFO)
+```
+
+**held_jobs の仕組み**: キューから取り出されたあと、ポーズゲートで待っているジョブは `_held_jobs[lane]` に記録されます。
+これにより `cancel()` は、キューからは外れたがまだ実行を始めていない、ゲートで止まっているジョブを見つけて終わらせられます。
 
 ---
 

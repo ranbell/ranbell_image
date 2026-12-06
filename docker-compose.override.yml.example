@@ -24,6 +24,11 @@ services:
       # both): their live streams authenticate with a same-origin cookie only.
       # CORS_ORIGINS: '["http://my-tool.lan:5173"]'
 
+      # Time zone for the dates the backend writes: saved file names
+      # (lora_sheet_20261201_155858_….png) and the month Invoke and Muse count
+      # by. Unset, the container runs on UTC.
+      # TZ: Asia/Tokyo
+
       # NOTE ON EMBED_DIM / EMBED_DIM_SMALL / EMBED_MODEL
       #
       # These are read once, on the first start of an install that has no

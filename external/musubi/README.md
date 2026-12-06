@@ -49,6 +49,8 @@ docker compose up -d --build
 docker compose exec musubi musubi-setup   # venv and musubi-tuner (pinned commit)
 ```
 
+Run folders are named with a time stamp in UTC; set `TZ` in `.env` (e.g. `TZ=Asia/Tokyo`) and rebuild for local time.
+
 ## File layout (Krea 2)
 
 ```
@@ -109,7 +111,7 @@ Ctrl-C, closing the terminal or SIGTERM all stop the whole process group (nothin
 Runs are long; run it inside `tmux` or similar.
 
 **Do not render in ranbell while training.** It is the same card; a render starting kills both.
-Pause the GEN lane in ranbell's Control Room.
+Pause the GENERATION lane in ranbell's Control Room.
 
 ### Watching a run
 
@@ -126,6 +128,19 @@ loss chart, read from the tensorboard logs in `output/<run>/logs`.
 **Loss does not tell you which epoch is good.** Diffusion loss is measured at a random noise level each
 step, so it is noisy and drops little. Read it for trouble (a jump, NaN, a run that stopped); judge the
 saved epochs in ComfyUI. Once one looks right, Ctrl-C is fine — everything saved so far stays.
+
+### A short trial first
+
+A full run of 45 pictures × 30 epochs is over five hours. Run **5 epochs** first (45 × 5 = 225 steps,
+about an hour) and draw epochs 1, 3 and 5 on a comparison sheet: by epoch 5 you can see where the LoRA is
+heading — what it brightens, recolours or turns into a front view. Epoch 1 is too weak to judge.
+
+```sh
+docker compose exec musubi train <bucket> --epochs 5
+```
+
+If the direction is right, start the real run. There is no resume: a stopped run cannot be continued, so
+the full run starts from the beginning (the latent cache is reused).
 
 ## Presets (16 GB cards)
 
@@ -206,6 +221,39 @@ A dataset for a `target_model` without a recipe stops before anything runs and l
 Why it was set aside: Krea 2 Turbo is faster and follows prompts better. **To get an Anima look, gather pictures
 made with an Anima model into a bucket and keep the target model at Krea 2.** (The source model of the
 pictures is unrelated to the target. Check the output terms of any fine-tune you take pictures from.)
+
+## Updating
+
+This folder is a copy, so a newer ranbell does not reach it by itself. After updating ranbell, bring the
+changed files across and rebuild — **not while a run is training** (the container is recreated):
+
+```sh
+cd /path/to/ranbell_image
+diff -r external/musubi /path/to/docker-musubi -x work -x .env -x '__pycache__' -x .pytest_cache; \
+  diff -r external/musubi/work/bin /path/to/docker-musubi/work/bin -x '__pycache__'   # what changed
+cp external/musubi/{Dockerfile,compose.yml,.env.example} /path/to/docker-musubi/
+cp external/musubi/work/bin/* /path/to/docker-musubi/work/bin/
+
+cd /path/to/docker-musubi
+docker compose up -d --build
+docker compose exec musubi status --list     # the commands answer; past runs are listed
+```
+
+- `work/` (venv, musubi-tuner, models, caches, runs) is kept; nothing is downloaded again.
+- Compare `.env.example` with your `.env` for new settings.
+- If `MUSUBI_COMMIT` in `work/bin/setup.sh` changed, run `docker compose exec musubi musubi-setup` again.
+
+## Troubleshooting
+
+| What you see | Why, and what to do |
+|---|---|
+| `exec: "status": executable file not found in $PATH` | The image predates that command. Rebuild it (see Updating). Until then, `docker compose exec musubi /work/bin/status` works |
+| `no configuration file provided: not found` | `docker compose` was run outside this folder. `cd /path/to/docker-musubi` first, or add `-f /path/to/docker-musubi/compose.yml` |
+| `train` lists no dataset / not the one you expect | Export the bucket from ranbell ("Export folder"); the folder name is shown on the bucket screen and follows the bucket's name. `LORA_DATASETS_DIR` must be the folder ranbell mounts as `/mnt/lora_export` |
+| Stops with "only N GiB of VRAM is free (need M)" | Something still holds the card: pause the GENERATION lane, close other GPU apps, or use `--preset 16gb-safe` |
+| Out of memory after the automatic retries | `--preset 16gb-safe`; long captions cost VRAM too |
+| Both the training and a render died | A render started on the same card. Pause the GENERATION lane before training |
+| The LoRA washes pictures out / ignores the prompt's light or angle | The captions left the light (or the camera) unsaid, so the trigger learned it. See [Making a LoRA — what goes into the targets](../../docs/guide/lora.md#2-trigger-word-and-targets) |
 
 ## Tests
 

@@ -49,6 +49,8 @@ docker compose up -d --build
 docker compose exec musubi musubi-setup   # venv と musubi-tuner（固定コミット）
 ```
 
+学習結果のフォルダ名に付く日時は、既定では UTC です。日本時間にするなら `.env` に `TZ=Asia/Tokyo` を書いて、コンテナを作り直してください。
+
 ## ファイルの配置（Krea 2）
 
 ```
@@ -109,7 +111,7 @@ Ctrl-C・端末を閉じる・SIGTERM のどれでも、学習はプロセスグ
 長時間なので、`tmux` などの中で動かすのがおすすめです。
 
 **学習中は ranbell で描画しないこと。** 同じカードなので、描画が始まると学習も描画も落ちます。
-ranbell のコントロールルームで GEN レーンを一時停止しておくのが確実です。
+ranbell のコントロールルームで GENERATION レーンを一時停止しておくのが確実です。
 
 ### 進み具合を見る
 
@@ -126,6 +128,19 @@ step ごとの loss のグラフを出します。tensorboard のログ（`outpu
 **loss で良し悪しは決まりません。** 拡散モデルの loss は毎 step ランダムなノイズ量で測るので揺れが大きく、
 あまり下がりません。見るのは異常（急な跳ね、NaN、止まった学習）だけで、効き具合は保存した epoch を
 ComfyUI で比べて決めます。良さそうな epoch が出たら Ctrl-C で止めて構いません（そこまでの保存は残ります）。
+
+### まずお試しで回す
+
+45枚 × 30 epoch の本番は5時間を超えます。先に **5 epoch** だけ回して（45 × 5 = 225 step、約1時間）、
+epoch 1・3・5 を比較シートで描き比べてください。5 epoch の時点で、LoRA がどちらへ向かうか
+（明るくしすぎる、色を変える、正面の構図に寄せる など）が見えます。1 epoch では弱すぎて判断できません。
+
+```sh
+docker compose exec musubi train <bucket> --epochs 5
+```
+
+方向が合っていたら、本番を回します。途中から再開する機能（resume）はないので、本番は最初から回し直しになります
+（latent のキャッシュは使い回すので、その分は速くなります）。
 
 ## プリセット（16GB カード向け）
 
@@ -206,6 +221,39 @@ docker compose exec musubi publish <bucket> --all        # メタデータを全
 見送った理由：Krea 2 Turbo のほうが速く、プロンプトへの追従もよい。**Anima の絵柄が欲しいときは、
 Anima 系モデルで作った画像をバケットに集め、対象モデル Krea 2 のまま LoRA にする**ほうが実用的。
 （元画像がどのモデル製でも、対象モデルとは関係ない。配布されている派生モデルは、出力の利用条件を個別に確認すること）
+
+## 更新のしかた
+
+このフォルダはコピーなので、ranbell を新しくしても、自動では新しくなりません。ranbell を更新したら、
+変わったファイルをコピー先に移して、コンテナを作り直してください。**学習中はやらないでください**（コンテナが作り直されて、学習が止まります）。
+
+```sh
+cd /path/to/ranbell_image
+diff -r external/musubi /path/to/docker-musubi -x work -x .env -x '__pycache__' -x .pytest_cache; \
+  diff -r external/musubi/work/bin /path/to/docker-musubi/work/bin -x '__pycache__'   # 何が変わったか
+cp external/musubi/{Dockerfile,compose.yml,.env.example} /path/to/docker-musubi/
+cp external/musubi/work/bin/* /path/to/docker-musubi/work/bin/
+
+cd /path/to/docker-musubi
+docker compose up -d --build
+docker compose exec musubi status --list     # コマンドが動き、これまでの学習が並べば OK
+```
+
+- `work/`（venv・musubi-tuner・モデル・キャッシュ・学習結果）はそのまま残ります。ダウンロードし直すものはありません。
+- `.env.example` と自分の `.env` を見比べて、新しい設定項目がないか確かめてください。
+- `work/bin/setup.sh` の `MUSUBI_COMMIT` が変わっていたら、`docker compose exec musubi musubi-setup` をもう一度実行します。
+
+## うまくいかないとき
+
+| 症状 | 原因と対処 |
+|---|---|
+| `exec: "status": executable file not found in $PATH` | イメージが、そのコマンドが入る前のものです。作り直してください（「更新のしかた」）。それまでは `docker compose exec musubi /work/bin/status` で動きます |
+| `no configuration file provided: not found` | このフォルダの外で `docker compose` を実行しています。先に `cd /path/to/docker-musubi` するか、`-f /path/to/docker-musubi/compose.yml` を付けてください |
+| `train` の一覧にデータセットがない・名前が違う | ranbell のバケット画面で「フォルダに書き出す」を押してください。フォルダ名はバケット画面に出ていて、バケット名に合わせて変わります。`LORA_DATASETS_DIR` は、ranbell が `/mnt/lora_export` にマウントしているフォルダと同じにします |
+| 「only N GiB of VRAM is free (need M)」で止まる | ほかのものがカードを使っています。GENERATION レーンを止めるか、ほかの GPU アプリを閉じるか、`--preset 16gb-safe` を使ってください |
+| 自動のやり直しのあとも VRAM 不足で落ちる | `--preset 16gb-safe` にしてください。キャプションが長いほど VRAM を使います |
+| 学習と描画が両方落ちた | 同じカードで描画が始まりました。学習の前に GENERATION レーンを一時停止してください |
+| LoRA で絵が白く飛ぶ・プロンプトの光や角度が効かない | キャプションに光（やカメラの位置）が書かれていなかったので、トリガーがそれを覚えました。[LoRA の作り方 — 学習対象の決め方](../../docs/guide/lora.ja.md#2-トリガーワードと学習対象を決める) を参照してください |
 
 ## テスト
 

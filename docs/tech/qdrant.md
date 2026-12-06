@@ -54,7 +54,9 @@ Payload indexes handle all of these. The filter, the vector search, and the resu
 
 ### The rebuild guarantee as fail-safe design
 
-If the Qdrant database ever becomes corrupt, inconsistent, or simply outdated, the recovery path is total deletion and a fresh rebuild from the image files. Every write path is idempotent; the startup sequence creates missing collections and runs migrations automatically. The system goes from zero to fully operational with no data backup required.
+If the Qdrant database ever becomes corrupt, inconsistent, or simply outdated, the recovery path is total deletion and a fresh rebuild from the image files. Every write path is idempotent; the startup sequence creates missing collections and runs migrations automatically. The system goes from zero to fully operational without a backup — **for the picture index**. What people
+write by hand (ratings, Muse sessions and memories, video talks, LoRA captions) cannot be rebuilt from the
+files, and is what the daily backup is for (see [Backup](#backup)).
 
 This is only possible because the true source of record — the images on disk — never lives inside Qdrant.
 
@@ -62,7 +64,7 @@ This is only possible because the true source of record — the images on disk �
 
 This document describes every Qdrant feature used in the ranbell_image project, covering collections, named vectors, payload schema, search patterns, job-status management, and advanced capabilities.
 
-- **Qdrant version:** 1.19.1
+- **Qdrant version:** 1.20.2
 - **Client:** `AsyncQdrantClient` from the `qdrant-client` Python SDK
 - **Primary implementation:** `backend/app/db/qdrant_client.py`
 - **Configuration:** `backend/app/config.py`
@@ -71,16 +73,29 @@ This document describes every Qdrant feature used in the ranbell_image project, 
 
 ## Collections
 
-Three collections are maintained:
+The constants are in `backend/app/db/qdrant_client.py` (`*_COLLECTION`).
 
 | Collection | Purpose |
 |---|---|
-| `images` | Primary store: all image points with embeddings, color vectors, and rich payload |
+| `images` | Primary store: all image points with embeddings, color vectors, and rich payload (an alias to the current physical collection, e.g. `images_v1`) |
+| `images_color` | Colour vectors and palettes, split out of `images` |
 | `alignment` | VLM prompt-alignment evaluation records (one point per evaluated image) |
 | `app_config` | Single-document store for persistent runtime configuration |
-| `scan_dirs` | What the scanner saw last time: one point per directory (`path`, `parent`, `mtime_ns`, `n_images`) plus one meta point (image count at the end of the last pass). Payload-only and rebuildable — losing it costs one full listing |
+| `wd14_vocab` | WD14 tag embeddings for Invoke's tag search |
+| `scan_dirs` | What the scanner saw last time: one point per directory (`path`, `parent`, `mtime_ns`, `n_images`) plus one meta point (image count at the end of the last pass). Payload-only — losing it costs one full listing |
+| `character_presets`, `character_compat` | The Muse cast and how they pair |
+| `muse_sessions`, `muse_memories`, `muse_lounge`, `muse_handpost` | Muse shoots, the cast's memory, the lounge and the handpost |
+| `muse_video_talks` | Video studio talks |
+| `lora_buckets`, `lora_sheets` | LoRA buckets (captions, hand edits included) and comparison sheets — see [LoRA](lora.md) |
 
 All collections are created idempotently on startup; missing collections are created automatically.
+
+### Backup
+
+Every collection above is in the daily backup (`backend/app/backup/`): a Qdrant snapshot per collection,
+kept for a few generations, and — for the small, hand-written ones (`WHOLE_COLLECTIONS`) — their payload
+appended to a gzipped JSONL ledger outside Qdrant, which survives losing the database. A test fails when a
+new `*_COLLECTION` is not in the backup.
 
 ---
 
@@ -422,7 +437,7 @@ The Qdrant service is defined in `docker-compose.yml`:
 
 ```yaml
 qdrant:
-  image: qdrant/qdrant:v1.19.1
+  image: qdrant/qdrant:v1.20.2
   environment:
     QDRANT__TELEMETRY_DISABLED: "true"
 ```

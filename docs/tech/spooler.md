@@ -8,17 +8,18 @@ Each section builds on the previous. If you are new to asyncio, the analogies in
 
 ## Overview: Why a Custom Scheduler?
 
-Ranbell Image performs five distinct kinds of background work:
+Ranbell Image performs six distinct kinds of background work (`JobLane`, `backend/app/spooler/models.py`):
 
-| Lane | Wire name | What it does |
-|---|---|---|
-| **SYNC** | `sync` | Scans directories, detects new/deleted images, writes to Qdrant |
-| **EMBED** | `embed` | Generates vector embeddings via Ollama; loads WD14 tagger |
-| **EVAL** | `eval` | Alignment scoring — VLM grades how well generated images match their prompt |
-| **GEN** | `gen` | Submits prompts to ComfyUI and polls for completed images |
-| **PROMPT** | `prompt` | Prompt Alchemy — VLM synthesizes prompts from reference images |
+| Lane | Wire name | Shown in the Control Room as | What it does |
+|---|---|---|---|
+| **SYNC** | `sync` | (job list only) | Scans directories, detects new/deleted images, writes to Qdrant. Exports LoRA datasets |
+| **TAGGING** | `tagging` | TAGGING | WD14 tagging and colour extraction. CPU only, never auto-paused (added 2026-07, see the last section) |
+| **EMBED** | `embed` | EMBEDDING | Generates vector embeddings via Ollama |
+| **EVAL** | `eval` | ALIGNMENT | Alignment scoring — VLM grades how well generated images match their prompt. LoRA captioning |
+| **GEN** | `gen` | GENERATION | Submits prompts to ComfyUI and polls for completed images. LoRA comparison sheets |
+| **PROMPT** | `prompt` | PROMPT | Prompt Alchemy — VLM synthesizes prompts from reference images |
 
-These five lanes compete for two shared bottlenecks: **GPU compute** and **Ollama inference**. Running them without coordination causes GPU starvation, queue inversion, and response latency spikes.
+The five GPU lanes compete for two shared bottlenecks: **GPU compute** and **Ollama inference**. Running them without coordination causes GPU starvation, queue inversion, and response latency spikes.
 
 A simple task queue (Celery, RQ, asyncio.Queue) handles any of these constraints in isolation but not all simultaneously. The spooler was built specifically to:
 

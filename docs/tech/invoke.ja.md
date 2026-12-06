@@ -6,7 +6,7 @@
 
 ---
 
-## 概要: なぜ 5スピリット並列生成なのか
+## 概要: なぜ複数スピリットの並列生成なのか
 
 一枚の画像を生成するとき、ユーザーの入力は常に「解釈の余地」を持ちます。同じ「夜の海辺、月明かり」という指示でも、忠実に再現する画像もあれば、月光の代わりに嵐を描くほうが詩的な場合もあります。
 
@@ -19,7 +19,7 @@ Invoke はこの曖昧さを欠点として隠すのではなく、意図的に�
 | **stranger** | 漂 | Wander | 意味的に近い「招かれざる客」タグを自然に織り込む |
 | **lunatic** | 奔 | Surge | 意味的に遠い「野生タグ」を中心に据え、想定外を全力で追求する |
 | **oracle** | 瞰 | Vantage | 完全な創作自由。最も衝撃的な解釈を選ぶ |
-| **sorrow** | 愁 | Poet | シネマティック哀愁に全振り。film_grain・muted_colors・analog_film を常に注入（デフォルト OFF） |
+| **sorrow** | 愁 | Poet | シネマティック哀愁に全振り。film_grain・muted_colors・analog_film を常に注入（API の既定には入らないが、画面は最初からオン） |
 
 これら最大6つは同じ「軸セット」（後述する10軸分解）を受け取り、それぞれ独自のシステムプロンプトに基づいてプロンプトを生成します。並列実行されるため、有効なスピリット分のバリエーションが可能な限り短い時間で揃います。
 
@@ -226,7 +226,7 @@ class SummonRequest(BaseModel):
     workflow_name: str = ""
     input_mode: str = "light"
     enabled_spirits: list[str] = ["faithful", "rebel", "stranger", "lunatic", "oracle"]
-    # ↑ sorrow はデフォルト OFF。UI で明示的に有効化した場合のみリストに含まれる
+    # ↑ API の既定に sorrow は入らない。画面（useInvokeSession.js）は6つすべてをオンで送る
     resonance_mode: bool = False    # Echoes of Resonance（共鳴モード）
 ```
 
@@ -295,7 +295,7 @@ system_prompt: |
 
 **sorrow（愁 / Poet）** — `needs_vocab_hint: false`
 
-シネマティック・ノスタルジック・フィルムグレインに全振りした第6スピリット。入力がどんなに明るく鮮やかでも、パレットを muted/desaturated、ムードを nostalgic/melancholic、ライティングを soft diffuse/overcast へ静かに変換します。`danbooru_tags` には常に `film_grain, depth_of_field, bokeh, muted_colors, analog_film, vintage_aesthetic, lomography` を含め、`negative_supplement` には `oversaturated, vivid_colors, neon, bright_background, flat_lighting, harsh_light, studio_lighting, high_contrast, glossy` を含めます。**デフォルト OFF（opt-in）**: `SummonRequest.enabled_spirits` の初期値には含まれません。spirit フィールドの出力値は `"Poet"` です。
+シネマティック・ノスタルジック・フィルムグレインに全振りした第6スピリット。入力がどんなに明るく鮮やかでも、パレットを muted/desaturated、ムードを nostalgic/melancholic、ライティングを soft diffuse/overcast へ静かに変換します。`danbooru_tags` には常に `film_grain, depth_of_field, bokeh, muted_colors, analog_film, vintage_aesthetic, lomography` を含め、`negative_supplement` には `oversaturated, vivid_colors, neon, bright_background, flat_lighting, harsh_light, studio_lighting, high_contrast, glossy` を含めます。**API の既定には入りません**（`SummonRequest.enabled_spirits` の初期値は5つ）。ただし画面は6つすべてをオンにした状態で始まり、そのまま送ります。spirit フィールドの出力値は `"Poet"` です。
 
 ### LLM 出力スキーマ（全スピリット共通）
 
@@ -1316,7 +1316,7 @@ app.include_router(invoke_router)
       -> emit("axis_done") → SSE → フロントエンド軸表示更新
       -> get_vocab_hints(): stranger/lunatic タグを Qdrant から取得
       -> get_axis_semantic_tags(): 全軸テキストに意味的に近いタグを最大30件取得
-      -> 5スピリット分の run_invoke_spirit_compose を PROMPT レーンに並列 submit
+      -> 有効なスピリット分の run_invoke_spirit_compose を PROMPT レーンに並列 submit
          (vocab_hints + axis_tag_hints を両方渡す)
 
 4. run_invoke_spirit_compose × 5 (PROMPT レーン、並列)
@@ -1331,7 +1331,7 @@ app.include_router(invoke_router)
       -> emit("spirit_composed") → SSE → モノローグ・自然言語表示
 
    全スピリットが "composed" になった瞬間:
-   -> 5スピリット分の run_invoke_image_generate を GEN レーンに並列 submit
+   -> 有効なスピリット分の run_invoke_image_generate を GEN レーンに並列 submit
 
 5. run_invoke_image_generate × 5 (GEN レーン、並列)
    各スピリットに対して独立して実行:

@@ -13,7 +13,8 @@ This guide walks you through every step needed to run Ranbell Image, from hardwa
 5. [Clone and Configure](#5-clone-and-configure)
 6. [Start the Application](#6-start-the-application)
 7. [First Run](#7-first-run)
-8. [Troubleshooting](#8-troubleshooting)
+8. [Optional: LoRA training](#8-optional-lora-training)
+9. [Troubleshooting](#9-troubleshooting)
 
 ---
 
@@ -150,12 +151,20 @@ Open `docker-compose.override.yml` in a text editor and configure it:
 |---|---|
 | `API_TOKEN` | Authentication token. The browser fetches this automatically on first load — no manual setup required. Default: `RANBELL_IMAGE_API_TOKEN` |
 | `OLLAMA_URL` | URL of your Ollama instance (always used for embeddings). Default: `http://host.docker.internal:11434` |
-| `EMBED_MODEL` | Embedding model name. Default: `embeddinggemma:300m` |
+| `EMBED_MODEL` | Embedding model name. The example override sets `embeddinggemma:300m` |
 | `VLM_MODEL` | Text / VLM model for Ollama (other features). Default: `gemma4:e2b` |
 | `EMBED_DIM` | Output dimension of the embedding model. Must match your model exactly. Default: `768` |
 | `EMBED_DIM_SMALL` | Truncated dimension for fast prefetch search. Default: `256` |
 | `COMFYUI_URL` | URL of your ComfyUI instance. Default: `http://host.docker.internal:8188` |
 | `WD14_MODEL_DIR` | Mount path for WD14 model inside the container. Set to `/mnt/models/wd14` |
+| `COMFYUI_WORKFLOWS_DIR` | Where the ComfyUI API-format workflows are mounted. Default: `/mnt/comfy/workflows` |
+| `UTILITY_MODEL` | A small model for short structured calls (splitting, short descriptions, translations). Empty uses `VLM_MODEL` |
+| `OLLAMA_TIMEOUT_SEC` | Timeout for every Ollama request, in seconds. Default: `300` |
+| `UNLOAD_LLM_BEFORE_RENDER` | Unload every model Ollama holds just before a picture is sent to ComfyUI, so a 16 GB card has room to render. Default: `true` |
+| `CORS_ORIGINS` | Other browser origins allowed to call the API, as a JSON list (e.g. `'["http://my-tool.lan:5173"]'`). Default: none — the app's own page needs nothing here |
+| `TZ` | Time zone (e.g. `Asia/Tokyo`) for the dates in saved file names and the month Invoke and Muse count by. Default: UTC |
+
+> `EMBED_MODEL`, `EMBED_DIM` and `EMBED_DIM_SMALL` are read **once**, on the first start of an install, and recorded in Qdrant. After that the recorded values win (a mismatch is logged as `OBSOLETE`); changing them is an operation in the admin screen, because it rewrites every point. Most other model settings can also be changed later in **Admin → Settings**.
 
 ### Volume mounts
 
@@ -284,7 +293,38 @@ The import processes ~15,000 WD14 tags through the Ollama embedding model. It co
 
 ---
 
-## 8. Troubleshooting
+## 8. Optional: LoRA training
+
+Ranbell Image gathers pictures into a **LoRA bucket**, captions them with the VLM and writes a dataset folder. The training itself runs in a separate container, [external/musubi](external/musubi/README.md), which reads that folder. Skip this section if you do not train LoRAs. How to use it: [Making a LoRA](docs/guide/lora.md).
+
+### 1. Mount an export folder into the backend
+
+Pick a host folder for datasets and mount it **writable** as `/mnt/lora_export` in `docker-compose.override.yml` (the commented line is already in the example):
+
+```yaml
+services:
+  backend:
+    volumes:
+      - /your/lora/datasets:/mnt/lora_export
+```
+
+Then `docker compose up -d` to recreate the backend.
+
+### 2. Check it in the admin screen
+
+**Admin → Settings → 📦 Export folder** should read **Writable**. If it says the folder is missing or not writable, the mount is absent or `:ro`.
+
+**📦 Caption model** may stay empty (it uses the VLM model). If you set one, it **must read images**: a text-only model does not fail — it answers with nothing, and the caption is marked as an error.
+
+### 3. Set up the trainer
+
+Follow [external/musubi](external/musubi/README.md): copy the folder **outside** this repository (models and runs take tens of GB), set `LORA_DATASETS_DIR` in its `.env` to **the same host folder** as above, build the container and place the three Krea 2 model files.
+
+> Training and image generation share the GPU. Pause the **GENERATION** lane in the Control Room before you train.
+
+---
+
+## 9. Troubleshooting
 
 **Run the Diagnostics tab first**
 
@@ -312,6 +352,18 @@ Check that:
 1. `WD14_MODEL_DIR: /mnt/models/wd14` is set in the environment section
 2. The volume mount `- /your/models/wd14:/mnt/models/wd14:ro` is present
 3. The directory contains both `model.onnx` and `selected_tags.csv`
+
+**LoRA: "Export folder not found" or "not writable"**
+
+The backend has no `/mnt/lora_export` mount, or it is mounted `:ro`. See [8. Optional: LoRA training](#8-optional-lora-training).
+
+**LoRA: captions end in "empty answer … may not be able to read images"**
+
+The caption model (or the VLM model, when the caption model is empty) cannot read pictures. Choose a vision model in **Admin → Settings → 📦 Caption model** and press "Retry errors" on the bucket.
+
+**LoRA: training runs out of VRAM**
+
+The trainer retries with more offload by itself. If it still fails, something else holds the card: pause the GENERATION lane, or train with `--preset 16gb-safe`. See [external/musubi](external/musubi/README.md#troubleshooting).
 
 **ComfyUI workflow prompt injection is not working**
 

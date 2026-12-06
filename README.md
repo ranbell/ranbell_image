@@ -1,27 +1,46 @@
+<div align="center">
 
-
-![Ranbell Image](assets/ranbell_image_logo.png)
+<img src="assets/ranbell_image_logo.png" alt="Ranbell Image" width="120" />
 
 # Ranbell Image
 
 **Local AI image studio — discover by meaning, synthesize by instinct.**
 
-![Version](https://img.shields.io/badge/version-0.5.0-blue)
-![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
-![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker)
-![ghcr.io](https://img.shields.io/badge/ghcr.io-ranbell%2Franbell--image-blue?logo=github)
-![Qdrant](https://img.shields.io/badge/Qdrant-v1.20-6B4FBB)
-![Ollama](https://img.shields.io/badge/Ollama-local_AI-grey)
-![ComfyUI](https://img.shields.io/badge/ComfyUI-integration-orange)
-![WD14](https://img.shields.io/badge/WD14-tagger-pink)
+[![Version](https://img.shields.io/badge/version-0.6.0-blue)](https://github.com/ranbell/ranbell_image/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker)](docker-compose.yml)
+[![ghcr.io](https://img.shields.io/badge/ghcr.io-ranbell%2Franbell--image-blue?logo=github)](https://github.com/ranbell/ranbell_image/pkgs/container/ranbell-image-backend)
+[![Qdrant](https://img.shields.io/badge/Qdrant-v1.20-6B4FBB)](https://qdrant.tech/)
+[![Ollama](https://img.shields.io/badge/Ollama-local_AI-grey)](https://ollama.ai/)
+[![ComfyUI](https://img.shields.io/badge/ComfyUI-integration-orange)](https://github.com/comfyanonymous/ComfyUI)
+[![WD14](https://img.shields.io/badge/WD14-tagger-pink)](https://huggingface.co/SmilingWolf)
 
 **日本語版はこちら → [README.ja.md](README.ja.md)**
+
+</div>
+
+## Features at a glance
+
+One studio for the whole loop — find pictures, make new ones, and teach a model what you like — with everything kept on your machine.
+
+| | Feature | What you do with it |
+|---|---|---|
+| 🎬 | [**Muse**](#-muse--shoot-a-picture-by-talking) | Shoot a picture by talking with a cast; a board to approve, then the real take |
+| 🔍 | [**Discover**](#-discover--search-by-mood) | Search the gallery by meaning, keywords, tags and colour — all at once |
+| ⚗️ | [**Synthesis**](#-synthesis--prompt-alchemy-studio) | Forge a prompt from 1–6 reference pictures and send it to ComfyUI |
+| 召 | [**Invoke**](#invoke--summon-seeds-from-nothing) | Up to six spirits grow prompt seeds in parallel from your mood, colours and rough intent |
+| ✨ | [**Inspire**](#-inspire--9-exploration-modes) | Nine ways to wander the collection, and a brainstorm partner |
+| 📊 | [**Analyze**](#-analyze--see-the-collection-as-a-whole) | See the whole collection: semantic map, colour space, tag network |
+| 🧪 | [**LoRA**](#-lora--teach-a-model-your-style-or-your-character) | Turn chosen pictures into a dataset, train it next door, compare epochs on a fixed seed |
+| 🎛️ | [**Control Room**](#-control-room--command-center-for-every-job) | Every job in one queue: pause, reorder, watch the GPU |
+
+**Contents:** [Documentation](#documentation) · [System Requirements](#system-requirements) · [Quick Start](#quick-start) · [Development](#development) · [Architecture](#architecture) · [License](#license)
 
 
 
 ---
 
-## ![Main Gallery](docs/screenshots/01_01_gallery.png)
+![Main Gallery](docs/screenshots/01_01_gallery.png)
 ![Detail Info](docs/screenshots/01_02_gallery.png)
 
 
@@ -87,30 +106,33 @@ Every image is stored in Qdrant as an [Ollama](https://ollama.ai/) embedding. Se
 - **Color search** — pick a hex color; matching is perceptually accurate in CIE Lab space, with an option to exclude opposite hues
 - **Filters compose** — semantic + tags + color + rating + alignment score at the same time
 
-## ![Semantic search](docs/screenshots/JA_02_search_semantic.png)
+![Semantic search](docs/screenshots/JA_02_search_semantic.png)
 
 
 
 ### ⚗️ Synthesis — Prompt Alchemy Studio
 
-Pick 1–6 reference images, set influence weights, write a short instruction, and the VLM builds a prompt that follows your intent.
+Pick 1–6 reference images, set influence weights, write a short instruction, and the studio writes a prompt for the model you use — then sends it to ComfyUI.
 
-**Example:** pin two character images at 70% / 30% and write *"add bunny ears and a summer dress."* WD14 pulls visual vocabulary from each image in proportion to its weight, resolves contradictions (hair color, say) in favor of the heavier image, and Ollama synthesizes the prompt.
+**Example:** pin two character images at 70% / 30% and write *"add bunny ears and a summer dress."* For Krea 2, each picture is read on its own into a **scene sheet** — the heavier one gives the person, the lighter one's features are mixed in by its weight — and the prompt is written from the sheet. For tag-based models, WD14 pulls vocabulary from each image in proportion to its weight and settles contradictions (hair color, say) for the heavier one.
 
 Choose an output style to match your model:
 
 
-| Style        | Best for                     | Shape of the output       |
-| ------------ | ---------------------------- | ------------------------- |
-| **natural**  | Newer models (FLUX, Anima)   | Tags + a prose block      |
-| **danbooru** | Tag-trained SD-family models | Comma-separated tags only |
-| **detailed** | Structured prompts           | An 8-section write-up     |
+| Style                | Best for                     | Shape of the output                                      |
+| -------------------- | ---------------------------- | -------------------------------------------------------- |
+| **Natural Language** | Anima and similar models     | A tag line + a Visual Script (prose with inline tags)    |
+| **Danbooru Tags**    | Tag-trained SD-family models | Comma-separated tags only                                |
+| **Detailed**         | Krea 2                       | A visual script written from the scene sheet             |
+| **MOSS-Image**       | MOSS-Image                   | A caption, a layout (JSON boxes) or tags in its order    |
 
 
-- **Weight-aware WD14 injection** — tag budget and conflict resolution respect the weights in every style
-- One-click ComfyUI submit (the prompt is injected into the workflow)
-- Streaming output (tokens as they land)
-- Alignment scoring (the VLM grades image vs. prompt, 0–100%)
+- **A scene sheet you can steer** (Krea 2 / MOSS) — fix a box by hand, say a change in one line ("make it night"), or pick a direction for the light, camera, moment or world; lock what must stay. Writing again does not re-read the pictures
+- **Staging and objects** — keep the reference's pose, catch it mid-movement, or restage it; keep, simplify or elaborate the props
+- **One last look** — the reference and a ledger of every change are read back into one consistent picture before writing
+- **The render is read back** and checked against the sheet box by box; "write it again, emphasising these" for what it dropped
+- One-click ComfyUI submit, streamed output, and a run that survives a browser reload
+- Runs on Ollama (its own model setting) or an external OpenAI-compatible server
 
 > 📖 [Creator's Guide — Prompt Alchemy](docs/guide/prompt-alchemy.md) · [Technical Reference](docs/tech/prompt-alchemy.md)
 
@@ -123,7 +145,7 @@ Choose an output style to match your model:
 
 ### Invoke — Summon seeds from nothing
 
-Five spirits take your mood, colors, and rough intent, and each grows a seed (prompt + image) **in parallel**, from its own philosophy. Adopt one into a full generation, or respin.
+Up to six spirits take your mood, colors, and rough intent, and each grows a seed (prompt + image) **in parallel**, from its own philosophy. Adopt one into a full generation, or respin.
 
 
 
@@ -137,6 +159,7 @@ Five spirits take your mood, colors, and rough intent, and each grows a seed (pr
 | **漂** | Wander — Stranger | Weaves in a rare guest element as if it had always been there |
 | **奔** | Surge — Lunatic   | Accepts the impossible. Commits to low-co-occurrence tags     |
 | **瞰** | Vantage — Oracle  | Full creative freedom. Striking results first                 |
+| **愁** | Poet — Sorrow     | All in on cinematic melancholy: film grain, muted colours, nostalgic light |
 
 
 - **Light mode**: 39 emojis, 4-axis mood sliders (warm/cool · still/moving · dense/sparse · concrete/abstract), color palette, person spec
@@ -144,7 +167,7 @@ Five spirits take your mood, colors, and rough intent, and each grows a seed (pr
 - **Live progress**: SSE streaming for prompt → image → score
 - **Adopt / Respin / Send to generation**: keep it, roll that spirit again, or hand it off
 
-> 📖 [Creator's Guide — Invoke](docs/guide/invoke.md) · [日本語版](docs/guide/invoke.ja.md)
+> 📖 [Creator's Guide — Invoke](docs/guide/invoke.md) · [日本語版](docs/guide/invoke.ja.md) · [Technical Reference (Japanese)](docs/tech/invoke.ja.md)
 
 ---
 
@@ -186,20 +209,49 @@ Each image's dominant color plotted in CIE Lab. Rotate it and the bias in your p
 **Tag network**
 Tags as nodes, co-occurrence as edges, force-directed. Dense clusters are your visual vocabulary. Click a node to search.
 
-## ![Analyzer-1](docs/screenshots/JA_06_01_analyzer.png)
+![Analyzer-1](docs/screenshots/JA_06_01_analyzer.png)
 ![Analyzer-2](docs/screenshots/06_02_analyzer.png)
 ![Analyzer-3](docs/screenshots/06_03_analyzer.png)
 
 
 
+### 🧪 LoRA — Teach a model your style or your character
+
+Pick the pictures that share what you want learned, and Ranbell Image turns them into a training set: a vision model writes each caption, and what the LoRA should learn is taken back out of the words — **whatever the captions leave unsaid is what the trigger word absorbs**. Training runs in a separate container next to ranbell; the result comes back to a comparison sheet.
+
+```
+Gallery ─▶ Bucket ─▶ Captions ─▶ Pre-training check ─▶ Export ─▶ Train ─▶ Compare ─▶ Publish
+ (pick)    (gather)  (VLM, auto)  (what will burn in)  (folder)  (musubi)  (sheets)  (optional)
+```
+
+- **Captions written for you** — the VLM describes everything it sees, camera position included; your learning targets (how a style is painted, a character's hair and eyes…) are taken out by meaning. Fix any line by hand; the words taken out are marked in the full text
+- **A check before an hour of training** — what most pictures share and the captions leave out, light and colour words the trigger is about to learn, a set shot one way, the same picture twice
+- **A clean dataset** — bare PNGs with no prompt, workflow or EXIF, a caption per picture and a `meta.json`, readable by any trainer
+- **Training outside ranbell** — [external/musubi](external/musubi/README.md) trains Krea 2 LoRAs with kohya-ss/musubi-tuner on a 16 GB card, frees ComfyUI and Ollama first, and reports progress per epoch
+- **Comparison sheets** — one seed, LoRAs down and strengths across, 0 as the bare model; stack sheets, zoom four pictures together, save the grid as a PNG
+
+**Handy in practice**
+
+- **See what the trigger will learn before you train.** The check counts the words taken out of the captions — light and colour words included — so a LoRA about to learn "brighter" or "front view" shows up as a number, not after five hours
+- **Write back what the strip took too much of.** The full description marks every removed word; put one back and the mark goes
+- **Change the targets without describing again.** The VLM's description is kept, so a new target list only reruns the strip
+- **Read the sheet against the bare model.** The 0 column is drawn once and shared, sheets stack on the same strength columns, and four pictures zoom together — telling epoch 10 from 20 takes one look
+- **Stay in the studio.** The pictures come from your gallery and the sheets land back in it; captioning waits while a render runs, sheets go through the same job queue, and sizes are capped so a sheet cannot take the card down
+
+[Making a LoRA →](docs/guide/lora.md) · [How it works →](docs/tech/lora.md)
+
+<!-- screenshots: lora_01_bucket.png, lora_04_sheet.png (see docs/guide/lora.md) -->
+
+---
+
 ### 🎛️ Control Room — command center for every job
 
 Press `/` or the top-bar button to open the Control Room.
 
-Scanning, embeddings, prompt alchemy, and image generation all run as jobs.
+Scanning, tagging, embeddings, prompt alchemy, image generation, alignment scoring and LoRA captioning all run as jobs.
 
 - Cancel, pause, resume, or reorder any job
-- Pause a whole lane (SYNC / EMBED / EVAL / GEN)
+- Pause a whole lane — PROMPT, GENERATION, TAGGING, EMBEDDING, ALIGNMENT. TAGGING is CPU-only and keeps running while the GPU is busy; scans and exports (SYNC) show in the job list
 - ISA-101 style status lamps (Qdrant, Ollama, ComfyUI, GPU)
 - All job history in one place
 
@@ -217,10 +269,10 @@ Each feature has two kinds of docs. Pick the door that matches what you need.
 | Feature                     | I want to use it                                                            | I want to understand how it works                        |
 | --------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------- |
 | **Muse** (shoot by talking) | [Creator's Guide →](docs/guide/muse.md)                             | [Technical Reference →](docs/tech/muse.md)       |
-| **Invoke**                  | [Creator's Guide →](docs/guide/invoke.md) | Coming soon                                              |
+| **Invoke**                  | [Creator's Guide →](docs/guide/invoke.md) | [Technical Reference (Japanese) →](docs/tech/invoke.ja.md) |
 | **Inspire & Brainstorm**    | [Creator's Guide →](docs/guide/inspire-brainstorm.md)                       | [Technical Reference →](docs/tech/inspire-brainstorm.md) |
 | **Prompt Alchemy**          | [Creator's Guide →](docs/guide/prompt-alchemy.md)                           | [Technical Reference →](docs/tech/prompt-alchemy.md)     |
-| **LoRA buckets**            | [Making a LoRA →](docs/guide/lora.md)                                       | [Trainer container (external/musubi) →](external/musubi/README.md) |
+| **LoRA**                    | [Making a LoRA →](docs/guide/lora.md) · [Trainer container →](external/musubi/README.md) | [Technical Reference →](docs/tech/lora.md)       |
 
 
 The **Creator's Guides** cover how to use each mode, when to pick it, and how inputs map to outputs — with diagrams, no implementation details.
@@ -292,6 +344,19 @@ These are the models used in development and confirmed to work:
 
 **Workflows** — put the ComfyUI API-format json in `/mnt/comfy/workflows` (`COMFYUI_WORKFLOWS_DIR`). A filename containing `krea` is recognised as the Krea2 family, which **switches the step count and whether a negative prompt is sent** (Anima 20/30 steps with a negative; Krea2 4/8 steps without). cfg and resolution are taken from the workflow itself in both families.
 
+### 🧪 Requirements for LoRA training (optional)
+
+Collecting and captioning pictures needs nothing beyond the services above — **the VLM must be one that reads images**. Training runs in [external/musubi](external/musubi/README.md):
+
+|                 | What you need                                                        |
+| --------------- | -------------------------------------------------------------------- |
+| **GPU**         | 16 GB VRAM (measured on an RTX 4060 Ti 16 GB: about 15 s a step at 1024 px) |
+| **RAM**         | 64 GB recommended — part of the model is offloaded to the CPU side   |
+| **Disk**        | About 40 GB for the Krea 2 Raw model (bf16, ~26 GB), text encoder (~8.9 GB) and VAE, plus ~0.5 GB per saved epoch |
+| **Time**        | Pictures × epochs × ~15 s — 45 pictures × 30 epochs is about 5½ hours |
+
+Training uses the same card as image generation: **pause the GENERATION lane in the Control Room while it runs.**
+
 ---
 
 
@@ -322,6 +387,8 @@ docker compose up -d --build
 ```
 
 Open **[http://localhost:3100](http://localhost:3100)** in your browser.
+
+**LoRA training (optional):** mount a writable folder as `/mnt/lora_export` in the override — see [Using LoRA training](INSTALLATION.md#8-optional-lora-training).
 
 **First run:** the app checks setup and opens **Admin → Diagnostics** if anything is missing (WD14 models, Ollama, INVOKE Vocab, ComfyUI workflows). Follow that, then click **SCAN** and run AI backfill from Admin. Full walkthrough: [INSTALLATION.md](INSTALLATION.md).
 
@@ -356,6 +423,8 @@ A hook can be skipped with `--no-verify` when it has to be.
 
 **[UMAP](https://umap-learn.readthedocs.io/)** — turning 768-d embeddings into a map you can actually move around is still remarkable.
 
+**[musubi-tuner — kohya-ss](https://github.com/kohya-ss/musubi-tuner)** — the trainer behind the LoRA workflow. It trains Krea 2 LoRAs on a 16 GB card with fp8 and block swapping, and its plain dataset format is what let ranbell hand a folder over and stay out of training altogether.
+
 ---
 
 
@@ -388,6 +457,7 @@ graph LR
         GEN_L["GEN"]
         PROMPT_L["PROMPT"]
         EVAL_L["EVAL"]
+        TAG_L["TAGGING<br/>(CPU)"]
     end
 
     subgraph INF ["Local Inference"]
@@ -405,21 +475,23 @@ graph LR
         IMG[("'images'<br/>768d + 256d + 3d")]
         ALN[("'alignment'")]
         CFG[("'app_config'")]
+        REST[("muse_* · lora_* ·<br/>character_* · …")]
     end
 
     User -->|"clicks"| UI
     UI & IP & INV & MUSE -- "REST /api" --> API
     API -- "SSE /api/jobs/stream" --> UI
     API -- "spooler.submit()" --> Spl
-    Spl --> SYNC & EMBED & GEN_L & PROMPT_L & EVAL_L
+    Spl --> SYNC & EMBED & GEN_L & PROMPT_L & EVAL_L & TAG_L
     SYNC --> QC
-    EMBED --> EMB & WD14_N & LAB_N
+    EMBED --> EMB
+    TAG_L --> WD14_N & LAB_N
     GEN_L -- "POST /prompt" --> COMFY_N
     PROMPT_L & EVAL_L --> VLM_N
     EMB & WD14_N & LAB_N & UMAP_N --> QC
     VLM_N --> QC
     COMFY_N -.->|"generated image → SYNC"| SYNC
-    QC --> IMG & ALN & CFG
+    QC --> IMG & ALN & CFG & REST
 
     classDef fe fill:#dbeafe,stroke:#3b82f6,color:#1e3a8a
     classDef api fill:#dcfce7,stroke:#16a34a,color:#14532d
@@ -432,10 +504,10 @@ graph LR
     class UI,IP,INV,MUSE fe
     class API api
     class Spl spooler
-    class SYNC,EMBED,GEN_L,PROMPT_L,EVAL_L lane
+    class SYNC,EMBED,GEN_L,PROMPT_L,EVAL_L,TAG_L lane
     class EMB,VLM_N,WD14_N,LAB_N,UMAP_N infer
     class COMFY_N gen
-    class QC,IMG,ALN,CFG db
+    class QC,IMG,ALN,CFG,REST db
 ```
 
 
@@ -459,9 +531,10 @@ graph TD
         gw["GEN"]
         pw["PROMPT"]
         ev["EVAL"]
+        tw["TAGGING<br/>(CPU, never paused)"]
     end
 
-    PQ --> sw & ew & gw & pw & ev
+    PQ --> sw & ew & gw & pw & ev & tw
     gw & ew -->|"async with semaphore"| GPU
     AP -.->|"Tier 1 · pause when GEN / PROMPT active"| ew
     AP -.->|"Tier 1+2 · pause when GEN / PROMPT / EMBED active"| ev
@@ -470,7 +543,7 @@ graph TD
     classDef spooler fill:#faf5ff,stroke:#7c3aed,color:#581c87
     classDef gpu fill:#fef3c7,stroke:#d97706,color:#78350f
 
-    class sw,ew,gw,pw,ev worker
+    class sw,ew,gw,pw,ev,tw worker
     class PQ,AP spooler
     class GPU gpu
 ```
