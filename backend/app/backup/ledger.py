@@ -33,14 +33,22 @@ logger = logging.getLogger(__name__)
 # The fields no scan can bring back.
 LINEAGE_FIELDS = ("genesis", "creation_record", "star_rating")
 
-# Collections small enough, and precious enough, to keep whole.
+# Collections small enough, and precious enough, to keep whole. Every
+# collection the app creates is either here or in service.SNAPSHOT_COLLECTIONS
+# (tests/test_backup_covers_every_collection.py): the video talks, the scan
+# folders and the LoRA buckets and sheets went unbacked-up for a release
+# because nothing said a new collection had to be added.
 WHOLE_COLLECTIONS = (
     "character_presets",
     "muse_sessions",
     "muse_memories",
     "muse_lounge",
     "muse_handpost",
+    "muse_video_talks",   # video studio talks
     "alignment",
+    "scan_dirs",          # which folders are scanned, and how
+    "lora_buckets",       # captions, hand edits included — no rescan brings them back
+    "lora_sheets",        # comparison sheets (the pictures are in images)
 )
 
 MANIFEST_NAME = "manifest.json"
