@@ -946,3 +946,68 @@ async def test_the_list_reads_summaries_only_and_fills_in_old_sheets():
     assert db._qc.full_reads == 0
     # Loading a sheet never hands back the stored summary as part of it.
     assert "summary" not in await sh.load(db, sheets[0]["id"])
+
+
+# ── Gallery pictures on the compare board ─────────────────────────────────────
+
+def _drawn_doc(path=""):
+    return {"positive_prompt": "a cat on a sofa", "path": path, "raw_metadata": {"content": {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "Krea2/krea2_turbo.safetensors"}},
+        "2": {"class_type": "LoraLoaderModelOnly",
+              "inputs": {"lora_name": "Krea2/my_style/my_style-000020.safetensors", "strength_model": 0.75}},
+        "3": {"class_type": "LoraLoader", "inputs": {"lora_name": "detail.safetensors", "strength_model": ["9", 0]}},
+        "9": {"class_type": "PrimitiveFloat", "inputs": {"value": 0.5}},
+        "5": {"class_type": "KSampler", "inputs": {"seed": 42, "steps": 8, "cfg": 1.0,
+                                                   "sampler_name": "er_sde", "scheduler": "simple"}},
+    }}}
+
+
+def test_a_gallery_picture_is_captioned_from_its_own_graph():
+    from app.lora.sheet_api import picture_caption, picture_loras
+
+    doc = _drawn_doc()
+    # The wired strength is followed to its literal.
+    assert picture_loras(doc) == [("my_style-000020", 0.75), ("detail", 0.5)]
+    lines, prompt = picture_caption(doc, frozenset({"lora", "strength", "model", "details"}))
+    assert lines[0] == sheet_grid.SEP.join(["my_style-000020 0.75", "detail 0.5", "krea2_turbo"])
+    assert "seed 42" in lines[1] and "8 steps" in lines[1] and "er_sde/simple" in lines[1]
+    assert prompt == "a cat on a sofa"
+    assert picture_caption(doc, frozenset({"strength"}))[0] == [sheet_grid.SEP.join(["0.75", "0.5"])]
+    assert picture_caption({"raw_metadata": {"content": {}}}, frozenset({"lora"}))[0] == ["no LoRA"]
+    assert picture_caption({}, frozenset({"lora"}))[0] == []  # no graph: unknown, not "none"
+    assert picture_caption(doc, frozenset())[0] == []
+    # A comparison sheet's own picture names its row's LoRA and strength.
+    sheet_pic = {"lora_sheet": {"lora": "Krea2/a/b.safetensors", "strength": 1.25}}
+    assert picture_loras(sheet_pic) == [("b", 1.25)]
+
+
+def test_compare_png_route_draws_gallery_pictures_side_by_side(tmp_path):
+    from app.lora.sheet_api import router
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    a, b = "a" * 64, "b" * 64
+    for sha, color in ((a, (200, 0, 0)), (b, (0, 0, 200))):
+        Image.new("RGB", (90, 160), color).save(tmp_path / f"{sha}.png")
+    docs = {a: _drawn_doc(str(tmp_path / f"{a}.png")), b: _drawn_doc(str(tmp_path / f"{b}.png"))}
+
+    class DB:
+        async def get(self, sha):
+            return docs.get(sha)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.state.db = DB()
+    client = TestClient(app)
+    r = client.post("/api/lora/compare.png", json={"sha256s": [a, b], "captions": []})
+    assert r.status_code == 200
+    pad, gap = sheet_grid.PAD, sheet_grid.PIN_GAP
+    with Image.open(io.BytesIO(r.content)) as im:
+        assert im.size == (pad + 90 + gap + 90 + pad, pad + 160 + pad)
+        assert im.getpixel((pad + 45, pad + 80)) == (200, 0, 0)
+        assert im.getpixel((pad + 90 + gap + 45, pad + 80)) == (0, 0, 200)
+    r = client.post("/api/lora/compare.png", json={"sha256s": [a, b], "captions": ["lora", "details"]})
+    assert r.status_code == 200
+    assert client.post("/api/lora/compare.png", json={"sha256s": ["c" * 64]}).status_code == 404
+    assert client.post("/api/lora/compare.png", json={"sha256s": ["../etc"]}).status_code == 422

@@ -3,6 +3,10 @@
  * Pinned sheet pictures side by side, large. Zoom (wheel, at the cursor) and
  * pan (drag) move every picture together, so the same hand or the same
  * background corner is under the eye in all of them. Double-click resets.
+ *
+ * Two sources: a sheet's pins (``source: 'sheet'``, items carry sheet_id and
+ * key) and the gallery's selection (``'gallery'``, any pictures; the PNG is
+ * captioned from each picture's own graph).
  */
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -11,6 +15,7 @@ import { readCaptions, downloadPng } from '../lora/sheetPng.js'
 
 const props = defineProps({
   items: { type: Array, required: true },   // [{ sha256, label, sheet_id, key, w, h }]
+  source: { type: String, default: 'sheet' },  // 'sheet' | 'gallery'
 })
 const emit = defineEmits(['remove', 'clear', 'close', 'toast'])
 const { t } = useI18n()
@@ -18,9 +23,19 @@ const { t } = useI18n()
 const view = ref({ s: 1, x: 0, y: 0 })
 let drag = null
 
+// Each picture's own size, measured when it loads (gallery items come
+// without one).
+const dims = ref({})
+function onLoad(e, it) {
+  const { naturalWidth: w, naturalHeight: h } = e.target
+  if (w && h) dims.value = { ...dims.value, [it.sha256]: { w, h } }
+}
 // Mostly tall pictures sit side by side; mostly wide ones stack.
 const stacked = computed(() => {
-  const wide = props.items.filter(i => (i.w || 1) > (i.h || 1)).length
+  const wide = props.items.filter(i => {
+    const d = dims.value[i.sha256] || {}
+    return (i.w || d.w || 1) > (i.h || d.h || 1)
+  }).length
   return wide > props.items.length / 2
 })
 const transform = computed(() => `translate(${view.value.x}px, ${view.value.y}px) scale(${view.value.s})`)
@@ -48,13 +63,19 @@ function reset() { view.value = { s: 1, x: 0, y: 0 } }
 // Save the pinned pictures side by side as one PNG, captioned as chosen.
 const captions = ref(readCaptions())
 const saving = ref(false)
-const savable = computed(() => props.items.filter(i => i.sheet_id && i.key))
+const savable = computed(() => props.source === 'gallery' ? props.items : props.items.filter(i => i.sheet_id && i.key))
 async function savePng() {
   saving.value = true
   try {
-    await downloadPng('/api/lora/sheets/pins.png',
-      { items: savable.value.map(i => ({ sheet_id: i.sheet_id, key: i.key })), captions: captions.value },
-      `lora_pins_${savable.value.length}.png`)
+    if (props.source === 'gallery') {
+      await downloadPng('/api/lora/compare.png',
+        { sha256s: savable.value.map(i => i.sha256), captions: captions.value },
+        `compare_${savable.value.length}.png`)
+    } else {
+      await downloadPng('/api/lora/sheets/pins.png',
+        { items: savable.value.map(i => ({ sheet_id: i.sheet_id, key: i.key })), captions: captions.value },
+        `lora_pins_${savable.value.length}.png`)
+    }
   } catch (e) { emit('toast', { msg: e.message, type: 'error' }) } finally { saving.value = false }
 }
 </script>
@@ -62,7 +83,7 @@ async function savePng() {
 <template>
   <section class="flex-1 min-w-0 flex flex-col min-h-0">
     <div class="p-4 pr-14 border-b border-gray-800 flex flex-wrap items-center gap-2">
-      <h4 class="font-semibold">📌 {{ t('loraSheet.boardTitle', { n: items.length }) }}</h4>
+      <h4 class="font-semibold">{{ source === 'gallery' ? t('compare.title', { n: items.length }) : `📌 ${t('loraSheet.boardTitle', { n: items.length })}` }}</h4>
       <span class="text-[11px] text-gray-500">{{ t('loraSheet.boardHelp') }}</span>
       <span v-if="view.s > 1" class="text-[11px] text-sky-300 font-mono">×{{ view.s.toFixed(1) }}</span>
       <div class="ml-auto flex flex-wrap gap-1.5">
@@ -85,7 +106,7 @@ async function savePng() {
         <div class="flex-1 min-h-0 overflow-hidden rounded-lg bg-black cursor-grab active:cursor-grabbing select-none touch-none"
           @wheel.prevent="onWheel" @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
           @dblclick="reset">
-          <img :src="`/api/originals/${it.sha256}`" draggable="false" @error="emit('remove', it)"
+          <img :src="`/api/originals/${it.sha256}`" draggable="false" @load="onLoad($event, it)" @error="emit('remove', it)"
             class="w-full h-full object-contain origin-top-left" :style="{ transform }" />
         </div>
       </figure>

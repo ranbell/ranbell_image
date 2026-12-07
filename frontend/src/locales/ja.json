@@ -2,7 +2,13 @@
   "filter": {
     "starMin": "★最低評価"
   },
+  "compare": {
+    "title": "⇔ 比較（{n} 枚）",
+    "firstN": "最初の {n} 枚を並べます"
+  },
   "tray": {
+    "compare": "⇔ 比較",
+    "compareHelp": "選んだ画像を並べて、拡大と移動を連動させて比べます（最初の {n} 枚）",
     "selected": "{n}枚選択中",
     "inspire": "🔮 インスピレーション",
     "refine": "✨ 錬成",

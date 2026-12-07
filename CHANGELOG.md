@@ -32,6 +32,7 @@ container next to ranbell, and compare the epochs on a fixed seed.
   - The picture being drawn shows as it forms; Stop, draw the rest, duplicate with a new seed. A sheet is capped at 4 MP a picture and 100 steps, so it cannot take down the shared card
   - **Stack sheets** on shared strength columns, showing only what differs between them; a **compare board** zooms and pans up to four pictures together; **Save PNG** with the headings written on, choosing what is written (strength, LoRA, model, details); with pins on the sheet, only the pinned pictures are saved, side by side at full size
   - The list groups by day, LoRA folder, LoRA or model, filters by period, model, LoRA folder, bucket and state, opens the newest three groups and shows 50 rows at a time — made for a thousand sheets
+- **Compare in the gallery** ⇔ — select two to four pictures and put them side by side on the compare board: zoom and pan move them together, and Save PNG writes each one's LoRAs and strengths, base model and settings (read from its own graph), chosen as on the sheets
 - **Refine can use its own Ollama model** (`refine_model` in the admin screen; empty falls back to the VLM model)
 - **Checks on every push and pull request** (GitHub Actions): ruff, ESLint, the test suite, the frontend build, pip-audit / npm audit and a gitleaks secret scan. Images are published only after the checks pass, and a published image is scanned with Trivy
 - **CodeQL** (Python, JavaScript, workflows) and **Dependabot** (pip, npm, Actions, Docker)

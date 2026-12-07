@@ -5,7 +5,7 @@ import asyncio
 import io
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
@@ -246,6 +246,63 @@ def prefill_from_doc(doc: dict, image_size: tuple[int, int] | None = None,
             if v is not None:
                 out[dst] = v
     return _with_shape(out, image_size)
+
+
+_LORA_NODES = ("LoraLoader", "LoraLoaderModelOnly")
+
+
+def picture_loras(doc: dict) -> list[tuple[str, float]]:
+    """The LoRAs a gallery picture was drawn with, read from its stored
+    ComfyUI graph: (file stem, model strength), in node order. A picture from
+    a comparison sheet says its own LoRA and strength."""
+    from_sheet = doc.get("lora_sheet") or {}
+    if isinstance(from_sheet, dict) and from_sheet.get("lora"):
+        return [(sh.file_stem(from_sheet["lora"]), float(from_sheet.get("strength") or 0.0))]
+    graph = (doc.get("raw_metadata") or {}).get("content")
+    if not isinstance(graph, dict):
+        return []
+    out: list[tuple[str, float]] = []
+    for node in graph.values():
+        if not isinstance(node, dict) or node.get("class_type") not in _LORA_NODES:
+            continue
+        inp = node.get("inputs") or {}
+        name = inp.get("lora_name")
+        strength = _typed(_resolve(graph, inp.get("strength_model"), "strength_model"), float)
+        if isinstance(name, str) and name:
+            out.append((sh.file_stem(name), strength if strength is not None else 1.0))
+    return out
+
+
+def picture_caption(doc: dict, cap: frozenset[str]) -> tuple[list[str], str]:
+    """What the compare board's PNG writes above a gallery picture — LoRAs
+    (with strengths), base model, then the settings with the details — and
+    the picture's prompt."""
+    pre = prefill_from_doc(doc)
+    loras = picture_loras(doc)
+    parts: list[str] = []
+    if "lora" in cap:
+        if loras:
+            parts += [f"{n} {s:g}" if "strength" in cap else n for n, s in loras]
+        elif isinstance((doc.get("raw_metadata") or {}).get("content"), dict):
+            # Only a picture whose graph is known can be said to have none; a
+            # download or a photo just says nothing.
+            parts.append("no LoRA")
+    elif "strength" in cap and loras:
+        parts += [f"{s:g}" for _, s in loras]
+    unet = (pre.get("models") or {}).get("unet") or (doc.get("model_info") or {}).get("model") or ""
+    if "model" in cap and unet:
+        parts.append(sh.file_stem(str(unet)))
+    lines = [sheet_grid.SEP.join(parts)] if parts else []
+    if "details" in cap:
+        bits = [f"seed {pre['seed']}" if pre.get("seed") is not None else "",
+                f"{pre['steps']} steps" if pre.get("steps") else "",
+                f"cfg {pre['cfg']:g}" if pre.get("cfg") is not None else "",
+                f"{pre['sampler']}/{pre.get('scheduler', '')}" if pre.get("sampler") else ""]
+        detail = sheet_grid.SEP.join(b for b in bits if b)
+        if detail:
+            lines.append(detail)
+    prompt = pre.get("prompt", "") if pre.get("prompt_source") == "prompt" else ""
+    return lines, prompt
 
 
 WD14_RATINGS = {"general", "sensitive", "questionable", "explicit"}
@@ -501,6 +558,37 @@ class PinItem(BaseModel):
 class PinsBody(BaseModel):
     items: list[PinItem] = Field(min_length=1, max_length=12)
     captions: list[str] | None = Field(default=None, max_length=8)
+
+
+class PicturesBody(BaseModel):
+    sha256s: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(min_length=1, max_length=12)
+    captions: list[str] | None = Field(default=None, max_length=8)
+
+
+@router.post("/compare.png")
+async def pictures_png(body: PicturesBody, request: Request):
+    """Gallery pictures side by side at full size, captioned as chosen — the
+    compare board opened from the gallery's selection."""
+    db = _db(request)
+    cap = sheet_grid.captions_of(body.captions)
+    shas = list(dict.fromkeys(body.sha256s))
+    docs: dict[str, dict] = {}
+    for sha in shas:
+        doc = await db.get(sha)
+        if not doc:
+            raise HTTPException(404, f"no picture {sha[:12]}")
+        docs[sha] = doc
+    opener = await _opener(request, [{"renders": {sha: {"sha256": sha} for sha in shas}}])
+
+    def build() -> bytes:
+        pics = []
+        for sha in shas:
+            lines, prompt = picture_caption(docs[sha], cap)
+            pics.append(sheet_grid.Pic(opener(sha), 1.0, 1024, lines, prompt))
+        return sheet_grid.compose_side_by_side(pics, "details" in cap)
+
+    data = await asyncio.get_running_loop().run_in_executor(None, build)
+    return _png(data, "compare_" + str(len(shas)))
 
 
 @router.post("/sheets/pins.png")

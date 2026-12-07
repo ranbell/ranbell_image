@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 import textwrap
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -268,15 +269,34 @@ def compose_pins(items: list[tuple[dict, str]], open_image: Callable[[str], Imag
     """The chosen pictures side by side, each at its own size (scaled to one
     height), captioned above. The shared prompt goes on top with the details."""
     cap = captions_of(captions)
-    pics = []
+    pics: list[Pic] = []
     for sheet, key in items:
         r = (sheet.get("renders") or {}).get(key) or {}
         im = open_image(r["sha256"]) if r.get("sha256") else None
-        pics.append((sheet, key, im))
+        pics.append(Pic(im, sheet["width"] / sheet["height"], sheet["height"],
+                        pin_caption(sheet, key, cap), sheet["prompt"]))
+    return compose_side_by_side(pics, "details" in cap)
+
+
+@dataclass
+class Pic:
+    """One picture of a side-by-side PNG: the image (None when it cannot be
+    read: an empty box of ``ratio`` is drawn), the caption lines written above
+    it (the first one large), and its prompt."""
+    image: Image.Image | None
+    ratio: float
+    height: int
+    lines: list[str]
+    prompt: str = ""
+
+
+def compose_side_by_side(pics: list[Pic], with_prompt: bool) -> bytes:
+    """Pictures side by side, scaled to one height, captioned above. With
+    ``with_prompt`` and one prompt shared by all, that prompt goes on top."""
     try:
-        h = min((im.height for _, _, im in pics if im), default=0) or \
-            min(s["height"] for s, _, _ in pics)
-        ratios = [((im.width / im.height) if im else s["width"] / s["height"]) for s, _, im in pics]
+        h = min((p.image.height for p in pics if p.image), default=0) or \
+            min(p.height for p in pics)
+        ratios = [(p.image.width / p.image.height) if p.image else p.ratio for p in pics]
         h = min(h, int((MAX_PIXELS / max(sum(ratios), 0.01)) ** 0.5))
         widths = [max(1, round(h * ratio)) for ratio in ratios]
         size = max(18, h // 48)
@@ -284,14 +304,13 @@ def compose_pins(items: list[tuple[dict, str]], open_image: Callable[[str], Imag
         probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
         width = PAD * 2 + sum(widths) + PIN_GAP * (len(pics) - 1)
 
-        prompts = {s["prompt"] for s, _, _ in pics}
+        prompts = {p.prompt for p in pics}
         prompt_lines = (_wrap(probe, prompts.pop(), small, width - 2 * PAD, 4)
-                        if "details" in cap and len(prompts) == 1 else [])
+                        if with_prompt and len(prompts) == 1 and next(iter(prompts), "") else [])
         line_h, small_h = size + 8, size * 3 // 4 + 8
         top = PAD + small_h * len(prompt_lines) + (PAD if prompt_lines else 0)
-        captions_per = [pin_caption(s, k, cap) for s, k, _ in pics]
         wrapped = [[_wrap_parts(probe, line, big if i == 0 else small, w)
-                    for i, line in enumerate(lines)] for lines, w in zip(captions_per, widths)]
+                    for i, line in enumerate(p.lines)] for p, w in zip(pics, widths)]
         cap_h = max((sum((line_h if i == 0 else small_h) * len(ls) for i, ls in enumerate(c))
                      for c in wrapped), default=0)
         cap_h += 6 if cap_h else 0
@@ -304,21 +323,21 @@ def compose_pins(items: list[tuple[dict, str]], open_image: Callable[[str], Imag
             d.text((PAD, y), line, font=small, fill=DIM)
             y += small_h
         x = PAD
-        for (_, _, im), w, c in zip(pics, widths, wrapped):
+        for p, w, c in zip(pics, widths, wrapped):
             ty = top
             for i, ls in enumerate(c):
                 for line in ls:
                     d.text((x, ty), line, font=big if i == 0 else small, fill=ACCENT if i == 0 else DIM)
                     ty += line_h if i == 0 else small_h
-            if im is None:
+            if p.image is None:
                 d.rectangle((x, top + cap_h, x + w - 1, top + cap_h + h - 1), fill=EMPTY)
             else:
-                out.paste(im.convert("RGB").resize((w, h), Image.LANCZOS), (x, top + cap_h))
+                out.paste(p.image.convert("RGB").resize((w, h), Image.LANCZOS), (x, top + cap_h))
             x += w + PIN_GAP
     finally:
-        for _, _, im in pics:
-            if im is not None:
-                im.close()
+        for p in pics:
+            if p.image is not None:
+                p.image.close()
     buf = io.BytesIO()
     out.save(buf, format="PNG", optimize=False, compress_level=6)
     return buf.getvalue()

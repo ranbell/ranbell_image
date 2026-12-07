@@ -2,7 +2,13 @@
   "filter": {
     "starMin": "Min stars"
   },
+  "compare": {
+    "title": "⇔ Compare ({n})",
+    "firstN": "Showing the first {n} pictures"
+  },
   "tray": {
+    "compare": "⇔ Compare",
+    "compareHelp": "Put the selected pictures side by side, zoomed and panned together (the first {n})",
     "selected": "{n} selected",
     "inspire": "🔮 Inspire",
     "refine": "✨ Refine",

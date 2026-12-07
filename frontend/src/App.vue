@@ -22,6 +22,7 @@ const AnalyzerModal = lazy(() => import('./components/AnalyzerModal.vue'))
 const AdminModal = lazy(() => import('./components/AdminModal.vue'))
 const LoraBucket = lazy(() => import('./components/LoraBucket.vue'))
 const LoraSheet = lazy(() => import('./components/LoraSheet.vue'))
+const LoraCompareBoard = lazy(() => import('./components/LoraCompareBoard.vue'))
 const InspirePanel = lazy(() => import('./components/InspirePanel.vue'))
 const InvokePanel = lazy(() => import('./components/InvokePanel.vue'))
 const MusePanel = lazy(() => import('./components/MusePanel.vue'))
@@ -3208,6 +3209,24 @@ function openLoraSheetFromBucket(prefill) {
   showLoraSheet.value = true
 }
 
+// Compare board: the selection side by side, zoomed and panned together
+// (the LoRA sheet's board, opened on gallery pictures). The first four.
+const COMPARE_MAX = 4
+const showCompare = ref(false)
+const compareItems = ref([])
+function openCompareFromTray() {
+  const shas = [...selectedIds.value]
+  if (shas.length < 2) return
+  if (shas.length > COMPARE_MAX) showToast(t('compare.firstN', { n: COMPARE_MAX }), 'info')
+  const names = new Map(images.value.map(img => [img.sha256, img.name]))
+  compareItems.value = shas.slice(0, COMPARE_MAX).map(sha => ({ sha256: sha, label: names.get(sha) || sha.slice(0, 12) }))
+  showCompare.value = true
+}
+function removeFromCompare(it) {
+  compareItems.value = compareItems.value.filter(x => x.sha256 !== it.sha256)
+  if (compareItems.value.length < 1) showCompare.value = false
+}
+
 function openAnalyzer() { showAnalyzer.value = true }
 
 // ── Inspire Panel ─────────────────────────────────────────────────────────────
@@ -6320,6 +6339,10 @@ onUnmounted(() => {
                   class="flex items-center gap-1.5 px-3 py-1.5 bg-amber-900/50 hover:bg-amber-800/70 border border-amber-500/40 hover:border-amber-400/60 rounded-xl text-xs font-medium text-amber-200 transition-all duration-150">
                   {{ $t('tray.lora') }}
                 </button>
+                <button @click="openCompareFromTray" :disabled="selectedCount < 2" :title="$t('tray.compareHelp', { n: COMPARE_MAX })"
+                  class="flex items-center gap-1.5 px-3 py-1.5 bg-sky-900/50 hover:bg-sky-800/70 border border-sky-500/40 hover:border-sky-400/60 rounded-xl text-xs font-medium text-sky-200 transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed">
+                  {{ $t('tray.compare') }}
+                </button>
                 <button @click="openLoraSheetFromTray" :title="$t('loraSheet.subtitle')"
                   class="flex items-center gap-1.5 px-3 py-1.5 bg-amber-900/50 hover:bg-amber-800/70 border border-amber-500/40 hover:border-amber-400/60 rounded-xl text-xs font-medium text-amber-200 transition-all duration-150">
                   {{ $t('tray.loraSheet') }}
@@ -6346,6 +6369,18 @@ onUnmounted(() => {
       @compare="openLoraSheetFromBucket"
       @toast="showToast($event.msg, $event.type)"
     />
+
+    <!-- ── Compare board (gallery selection) ── -->
+    <div v-if="showCompare"
+      class="fixed inset-0 z-[var(--z-modal,9999)] flex items-center justify-center bg-black/60 backdrop-blur-sm p-2"
+      @click.self="showCompare = false">
+      <div role="dialog" aria-modal="true"
+        class="relative w-full max-w-[min(98vw,2400px)] h-[94vh] flex flex-col rounded-2xl overflow-hidden bg-slate-950/95 border border-sky-500/30 shadow-2xl text-gray-200">
+        <LoraCompareBoard :items="compareItems" source="gallery"
+          @remove="removeFromCompare" @clear="showCompare = false" @close="showCompare = false"
+          @toast="showToast($event.msg, $event.type)" />
+      </div>
+    </div>
 
     <!-- ── LoRA comparison sheet ── -->
     <LoraSheet

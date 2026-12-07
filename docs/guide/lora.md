@@ -301,7 +301,10 @@ ranbell's **📊 LoRA comparison sheet** draws them with one seed and one prompt
   each sheet's heading shows **only what differs** (model, seed, prompt…) — official Turbo against a merge, or one seed against another.
   This view saves as a PNG too
 - **Compare board**: pin up to four cells with 📌 (or `P` in the full-size view) and open the board. They sit large side by side,
-  and zoom (wheel) and pan (drag) move all of them together, so hands or background details are compared in the same spot
+  and zoom (wheel) and pan (drag) move all of them together, so hands or background details are compared in the same spot.
+  **It opens from the gallery too**: select two to four pictures and press "⇔ Compare" in the selection tray. Pictures from
+  outside the sheets (another model, another LoRA) compare the same way, and the PNG writes each one's LoRAs and strengths,
+  model and settings, read from its own workflow
 - **Save PNG**: under "Write", pick what goes on the picture one by one — Strength, LoRA, Model, Details (title, settings,
   prompt); the browser remembers the choice. For posting without the prompt, keep only Strength. When cells of the open
   sheet are pinned, only the pinned pictures are saved, side by side at full size (the button reads "Save 📌 n as PNG").
